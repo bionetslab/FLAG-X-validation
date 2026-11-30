@@ -48,8 +48,9 @@ cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a li
                      correlation of the panel's points, descriptive only (no p-value: the points share test samples
                      and nested training data, so they are not independent). Lines at 0 and -delta.
 
-x-axis of the curve figures: the training sample grid of the default dataset grid (training_data_requirements.N_SAMPLES)
-at equal spacing (the grid is roughly log-spaced); 'all' = all training samples of the fold (75-101, FlowCyt 24).
+x-axis of the curve figures: the union of the training sample grids of all datasets (training_data_requirements.N_SAMPLES)
+at equal spacing (one position per grid value, so not a log scale: the grid is denser between 16 and 64); 'all' = all
+training samples of the fold (75-101, FlowCyt 24).
 
 Order, names and colors of the datasets and methods: config.py, section Plotting.
 
@@ -95,11 +96,13 @@ OUT_DIR = os.path.join(FIGURES, 'training_data_requirements')
 
 PRIMARY_DELTA = DELTA  # Margin of the minimal cell in delta_per_events.pdf
 STABLE = False  # Minimal cell with the stability rule (primary still open, see the eval plan)
-X_GRID = N_SAMPLES['default']  # x positions of the curve figures (equally spaced)
-X_LABELS = ['1', '2', '', '4', '', '8', '', '16', '', '32', '', '', 'all']  # Tick labels (others unlabelled)
+# x positions of the curve figures (equally spaced): the union of the sample grids of all datasets
+X_GRID = sorted(set(v for g in N_SAMPLES.values() for v in g if v != 'all')) + ['all']
+X_TICK_LABELED = (1, 2, 4, 8, 16, 32, 'all')  # Tick labels; the other grid positions get an unlabelled tick
+X_LABELS = [str(v) if v in X_TICK_LABELED else '' for v in X_GRID]
 EVENT_LABELS = {100: '100', 300: '300', 1000: '1k', 3000: '3k', 10000: '10k', 30000: '30k', 100000: '100k',
                 300000: '300k', 'all': 'all'}
-EVENT_CMAP = plt.get_cmap('magma')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (100) to [1] ('all')
+EVENT_CMAP = plt.get_cmap('magma')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (smallest) to [1] ('all')
 EVENT_CMAP_RANGE = (0.0, 0.8)
 D_YLIM = (-0.2, 0.05)  # y-range of delta_per_events.pdf
 SCORE_YMAX = 1.0  # Upper end of the score axes; the lower end is the smallest plotted value (rounded down to 0.05)
@@ -408,6 +411,8 @@ def plot_sensitivity(curves, minimal, path, right='events', in_dir=None):
         for m in methods:
             color = METHOD_COLORS[m]
             g = mn[(mn['dataset'] == d) & (mn['method'] == m) & (mn['order'] == 'greedy')].sort_values('delta')
+            if not len(g):  # Method not evaluated on this dataset (e.g. partial results)
+                continue
             found = g['found'].astype(bool).to_numpy()
             y = [x_pos(v) if f else np.nan for v, f in zip(g['n_samples'], found)]
             ax_s.step(g['delta'], y, where='post', color=color, lw=LW)

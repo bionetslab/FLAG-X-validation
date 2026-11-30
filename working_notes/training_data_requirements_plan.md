@@ -1,6 +1,6 @@
 # Training data requirements plan: step 8 (`training_data_requirements.py`)
 
-> Status: implemented and smoke-tested (2026-11-17; `DONE.md`, step 8). Not run yet. Open TODO: eval harness (incl. the post-hoc budget filter).
+> Status: implemented and smoke-tested (2026-11-17; `DONE.md`, step 8); eval implemented (2026-11-25). First run (2026-11-27 to 2026-11-30) stopped and kept as preliminary (`results/training_data_requirements_prelim/`, untracked). Grid and SOM epochs changed on 2026-11-30 ("Grid", "Decisions"); restart from scratch.
 
 ## Context
 Step 7 shows how well every method performs with all training data. Step 8 asks how much training data the best methods need: the score, fit / predict time and memory as a function of the **number of training samples** × **events per sample**. It runs under a fixed small budget (4 CPUs or 1 GPU, 1 h per atom). The result also sets the reduced / minimal training sets used in step 9 (local training, preprocessing ablation). The legacy version of this experiment is `legacy/main.py::main_num_samples_num_events_experiment` (SOM / FCNN, one split, fixed sample order, grid 1–75 samples × 100–50k events + all).
@@ -19,7 +19,10 @@ Step 7 shows how well every method performs with all training data. Step 8 asks 
 - **Cutoff:** a timeout or OOM marks where a method stops under this budget. Every atom of the same method × dataset with **at least as many total training events** (`n_train_events` ≥ that of the timeout / OOM atom), **in any fold and trial**, is then skipped (changed 2026-11-24 from "≥ samples and ≥ events": fit time and memory depend mainly on the total number of events).
 - **Skipping must not cost a SLURM allocation.** Hence lane workers instead of one job per atom (decided over: one job per atom + `scancel`, `srun` steps, dependency arrays; see below).
 - **Hardware:** not pinned to one CPU / GPU type (queue time), except that the slow Woody E3-1240 v5 nodes are excluded (2026-11-18). The claim is a lower bound for the weakest remaining node type (E3-1240 v6), see "Hardware".
-- **Hyperparameters:** as in step 7 (D6): Imstat per outer split, all other datasets the consensus config. Frozen into the manifest.
+- **Hyperparameters:** as in step 7 (D6): Imstat per outer split, all other datasets the consensus config. Frozen into the manifest (column `params`; the atom reads its parameters only from there).
+  - **Exception (2026-11-30, user): SOM with `n_epochs = 100`** instead of the tuned 2000 (`PARAM_OVERRIDES` in the script, applied in `frozen_params`, marked `+override` in `config_id` / `param_source`; also used by step 9). Map size and all other parameters as tuned (Imstat per fold 30×30 / 30×30 / 30×30 / 25×25 / 20×20, consensus 25×25).
+  - Reason: in the first run SOM hit the 1 h cutoff at only ~200–300k training events on every dataset (step-7 full-data fits with 2000 epochs: 2.9 h on Imstat to 18.7 h on BLAST110, on 32 cores), so it could reach the criterion only on Imstat. In the Imstat tuning the epoch count is within the noise (25×25: 0.9520 at 2000 vs 0.9504 at 100 epochs, all 7 epoch values within 0.0023; best epochs per outer fold 100–2000, no consistent winner), while the fit time grows ~20× from 100 to 2000 epochs. 100 epochs is not the second-best value (6th of 7 at 25×25), it was chosen as cheap and within the noise.
+  - Accepted discrepancy: the step-7 baseline that Δ is computed against keeps 2000 epochs, so SOM's Δ includes the epoch effect (≤ ~0.002 in the tuning).
 
 ## Execution: lane workers (pure Python)
 **Lane** = (method, dataset, outer split, trial) = one SLURM array task. The worker (`run <array> <lane>`) walks the lane's grid cells in order (n_samples ascending, and within each, n_events ascending) and handles each atom as follows:
@@ -42,7 +45,7 @@ Step 7 shows how well every method performs with all training data. Step 8 asks 
 
 **Sequential = SLURM:** `run <array> all` runs all lanes one after another locally. The time logic is the same, so a local smoke test with a 10 s limit tests timeout and skipping.
 
-**Size:** 4 methods × 10 datasets × 5 folds × 3 trials = **600 lanes** (sklearn_cpu 300, flagx_cpu 150, flagx_gpu 150), all below MaxArraySize. Atoms: 59,524 (grid of 2026-11-18), but most of them are small or get skipped.
+**Size:** 4 methods × 10 datasets × 5 folds × 3 trials = **600 lanes** (sklearn_cpu 300, flagx_cpu 150, flagx_gpu 150), all below MaxArraySize. Atoms: 48,124 (grid of 2026-11-30; 59,524 with the grid of 2026-11-18), but many of them are small or get skipped.
 
 ### Rejected alternatives
 - **One job per atom** (incl. `scancel` of dominated pending atoms): about 36k jobs in chunks of ≤ 10000 with offsets. Every tiny atom pays job startup + conda + imports. Needs `squeue` / `scancel` from compute nodes. If the OOM kill hits the batch shell, the cancel doesn't run.
@@ -59,7 +62,19 @@ Same as `benchmark.py::run_atom`, with these changes:
 - **Test samples:** predicted in full. Counts CSV per test sample × class as in the benchmark. **No** predictions.
 - **JSON:** identity incl. trial / n_samples / n_events and the selected training samples, params + source, seeds, `n_train_events` (+ per class and per training sample × class, for the minority count analysis), preprocessor state, resources of the fit and of each test sample's predict, `phase` / `n_test_done` progress, metadata (`cpu_model`, `gpu_names`, host), and the status set by the worker.
 
-## Grid (constants; decided 2026-11-18)
+## Grid (constants; decided 2026-11-18, changed 2026-11-30)
+**Current grid (2026-11-30, user):**
+```python
+N_SAMPLES = {'default': [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 'all'],
+             'flowcyt': [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 'all']}
+N_EVENTS = [3000, 10000, 30000, 100000, 300000, 'all']
+```
+600 lanes, **48,124 atoms** (sklearn_cpu 24,062; flagx_cpu 12,031; flagx_gpu 12,031).
+- **n_samples is the clinical bottleneck, n_events a runtime lever** (user). The primary readout is the minimal number of training samples (greedy order), so the sample axis is refined where the minima of the first run lie: steps of 4 between 16 and 32, of 8 between 32 and 64 (≤ ×1.25; before ×1.33–1.5), Flowcyt 10 and 20 added. In the first run the neighbour one sample step below a minimal cell mostly missed the criterion only narrowly (lower CI bound −0.021 to −0.030 vs. −δ = −0.02), so the threshold lay between grid points; adjacent sample steps differed clearly (e.g. MLP LT1 16 → 24: −0.037 → −0.015), so the finer steps resolve a real effect. With steps of 4, neighbours differ by ~0.003–0.008, about the CI half-width: the stability rule becomes more relevant (decision on the primary variant still open).
+- **n_events from 3k** (100, 300, 1k dropped): 100–1k events per sample are clinically irrelevant (acquisitions have 10⁴–10⁶ events) and gave 2 / 3 of the failed atoms of the first run (HGB / MLP early stopping with a class of one training event; 327 of 490 failures at 100 / 300 events, 1k most of the rest). Half-decade steps kept (×3, uniform on the log scale) instead of 5k, 10k, 50k, 100k, all (×5 gap 10k → 50k where many minima lay at 30k). 300k is needed: MLP's budget ends at ~7–11M training events, so on BLAST110 (~850k events per sample) 'all' events is out of budget from ~12 samples on, and without 300k MLP's minimal n_samples rises (first run: P1 32 → 48, P2 32 → 64, P4 24 → 32). For Imstat (median 33k events per sample) and LT (capped at 100k) the caps ≥ the largest sample are dropped as duplicates of 'all' automatically.
+- Results of the first run are not reused: restart from scratch (user), so all atoms come from one code and grid state.
+
+**Grid of 2026-11-18 (first run, replaced):**
 ```python
 N_SAMPLES = {'default': [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 'all'],   # values >= n_train are dropped
              'flowcyt': [1, 2, 3, 4, 6, 8, 12, 16, 'all']}                   # 24 training samples
@@ -82,7 +97,7 @@ N_EVENTS = [100, 300, 1000, 3000, 10000, 30000, 100000, 300000, 'all']       # s
   - Exception: FlowCyt rises up to 'all' (MLP 5k → 10k → 20k: +0.05 / +0.10 at 2–4 samples). This range is covered by 10k, 30k, 100k, 300k, all.
 - **Samples finer (~×1.5).** The sample axis spans only ~2 decades (1–100) and is limited to integers, and the knees lie at 2–16 samples. With ×2 steps that range would get only 4–5 points.
 - **Cost.** Each extra event value adds ~5,000 atoms. Refining 3k–10k (e.g. adding 5k) would add resolution where the legacy curves are flat.
-- **Methods sentence (draft):** "Training set size was varied on log-spaced grids: the number of training samples in steps of ≈1.5× (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, all) and the number of events per sample in half-decade steps (100, 300, 1,000, …, 300,000, all), giving uniform resolution on the logarithmic scale on which learning curves are typically approximately linear."
+- **Methods sentence (draft, updated 2026-11-30):** "Training set size was varied on two grids: the number of training samples (1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, all; ≤ 1.25× steps above 16, where the minimal requirements lie) and the number of events per sample in half-decade steps (3,000, 10,000, 30,000, 100,000, 300,000, all)."
 Outer training samples per split: Imstat ~99, LT ~78, Flowcyt ~24, BLAST110 ~76–85. Events per sample: ~40k (Imstat) to ~3M (BLAST110). A cap above a sample's size = all its events, so for small samples the high caps duplicate `'all'`.
 
 **Decided (2026-11-17):** duplicates are dropped per lane at manifest time: n_samples ≥ the number of training samples (= `'all'`), and event caps ≥ the largest selected sample (= `'all'` events). The cell (`'all'`, `'all'`) is left out, since the main benchmark (step 7) covers it. First default grid (log-spaced samples 1, 2, 4, …, 64): 36,604 atoms. Grid of 2026-11-18: 600 lanes, **59,524 atoms** (sklearn_cpu 29,762; flagx_cpu 14,881; flagx_gpu 14,881; about 90 atoms per Imstat / LT lane, 80 per FlowCyt lane and 115 per BLAST110 lane).

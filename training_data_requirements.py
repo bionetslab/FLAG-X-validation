@@ -14,7 +14,9 @@ Env: the env of the array (ARRAYS below), e.g. fx_sklearn for 'sklearn_cpu'. Pyt
 benchmark.py.
 
 Hyperparameters (D6, as in benchmark.py): Imstat atoms use the best config of their outer split, all other datasets the
-consensus config (results/tune_hyperparameters_eval/best_configs/); frozen into the manifest.
+consensus config (results/tune_hyperparameters_eval/best_configs/); frozen into the manifest. Exception: PARAM_OVERRIDES
+(SOM with n_epochs = 100 instead of the tuned 2000, map size unchanged; for compute reasons, see the constant). The
+step-7 baseline the eval compares against keeps the tuned parameters (known discrepancy, accepted).
 
 Seeds: sample order derive_seed('train_req', dataset, split, trial); event order per training sample
 derive_seed('train_req', dataset, split, trial, sample) (the same subset of a sample for every n_samples, nested over
@@ -106,6 +108,12 @@ BEST_CONFIGS = os.path.join(config.RESULTS, 'tune_hyperparameters_eval', 'best_c
 TUNING_DATASET = 'imstat'  # Uses the per-outer-split best configs (nested CV); all others the consensus config (D6)
 OVERWRITE = False  # False: finished atoms (JSON with a final status) are kept
 
+# Deviations from the tuned parameters (applied on top of best_config; also used by sample_order_robustness.py).
+# SOM: the tuned n_epochs = 2000 makes the fit ~20x slower than 100 epochs for a gain within the tuning noise (Imstat
+# tuning, 25x25: 0.9520 vs 0.9504; all epochs within 0.0023), and caps SOM at ~200-300k training events within
+# ATOM_TIME_LIMIT_S. Map size (som_dimensions) and all other parameters stay as tuned (decided 2026-11-30).
+PARAM_OVERRIDES = {'som': {'n_epochs': 100}}
+
 # Top performers of the main benchmark: 'rf', 'hgb', 'mlp'; and 'som' for continuity
 METHODS = ['rf', 'hgb', 'mlp', 'som']
 
@@ -115,10 +123,10 @@ N_TRIALS = 3
 # Grid. n_samples per dataset ('default' unless listed), n_events the same for all datasets
 # (a sample with fewer events than the cap is used completely). Values that duplicate 'all' are dropped per lane.
 N_SAMPLES = {
-    'default': [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 'all'],
-    'flowcyt': [1, 2, 3, 4, 6, 8, 12, 16, 'all'],
+    'default': [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 'all'],
+    'flowcyt': [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 'all'],
 }
-N_EVENTS = [100, 300, 1000, 3000, 10000, 30000, 100000, 300000, 'all']
+N_EVENTS = [3000, 10000, 30000, 100000, 300000, 'all']
 
 STRATIFIED = True  # Class-stratified event order of the training samples (event_order; benchmark.py also stratifies)
 
@@ -250,6 +258,23 @@ def methods_of(array):
     return [m for m in ARRAYS[array][2] if m in METHODS]
 
 
+def frozen_params(method, dataset, split):
+    """
+    (config_id, params, param_source) for the manifest: best_config (D6) with PARAM_OVERRIDES applied. An overridden
+    config is marked in config_id and param_source ('+override'), so it cannot be mistaken for the tuned one.
+    """
+    cid, params, source = best_config(method, dataset, split, BEST_CONFIGS, TUNING_DATASET)
+    override = PARAM_OVERRIDES.get(method)
+    if override:
+        unknown = set(override) - set(params)
+        if unknown:
+            raise ValueError('PARAM_OVERRIDES[{!r}]: unknown parameters {}'.format(method, sorted(unknown)))
+        params = dict(params)
+        params.update(override)
+        cid, source = cid + '+override', source + '+override'
+    return cid, params, source
+
+
 def write_manifest(array, out):
     methods = methods_of(array)
     sizes = dict((d, sample_sizes(d)) for d in DATASETS)
@@ -261,7 +286,7 @@ def write_manifest(array, out):
                 continue
             train = load_split(dataset, 'split_{}'.format(split))['train']
             for method in methods:
-                cid, params, source = best_config(method, dataset, split, BEST_CONFIGS, TUNING_DATASET)
+                cid, params, source = frozen_params(method, dataset, split)
                 for trial in range(N_TRIALS):
                     order = sample_order(dataset, split, trial, train)
                     for ns, ne, n_train in lane_cells(dataset, order, sizes[dataset]):

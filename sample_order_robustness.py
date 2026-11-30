@@ -28,7 +28,8 @@ the stability rule (STABLE; recorded in the manifest columns n_min and stable, r
 Env: the env of the array (training_data_requirements.ARRAYS), e.g. fx_sklearn for 'sklearn_cpu'. Python
 3.5-compatible.
 
-Hyperparameters (D6): as step 8 (Imstat per outer split, the others consensus), frozen into the manifest.
+Hyperparameters (D6): as step 8 (Imstat per outer split, the others consensus, incl. tdr.PARAM_OVERRIDES: SOM with
+n_epochs = 100), frozen into the manifest.
 
 Seeds (key = ('order_robust', scheme)): sample order derive_seed(*key, dataset, split, trial); event order per
 training sample derive_seed(*key, dataset, split, trial, sample) (nested over n_samples); join derive_seed(*key,
@@ -64,7 +65,7 @@ import numpy as np
 import config
 import training_data_requirements as tdr
 from validation.core.data import load_meta_samples, load_split, outer_splits
-from validation.core.runs import best_config, now, save_csv
+from validation.core.runs import now, save_csv
 from validation.core.seeding import derive_seed
 
 # ### Parameters #######################################################################################################
@@ -188,7 +189,7 @@ def write_manifest(scheme, array, out, configs_path):
                     continue
                 n_min, ne = cells[(method, dataset)]
                 ne = tdr.size_value(ne)
-                cid, params, source = best_config(method, dataset, split, tdr.BEST_CONFIGS, tdr.TUNING_DATASET)
+                cid, params, source = tdr.frozen_params(method, dataset, split)  # Incl. tdr.PARAM_OVERRIDES
                 for trial in range(N_TRIALS):
                     order = lane_order(scheme, dataset, split, trial, train)
                     for ns in range(1, int(n_min) + 1):
