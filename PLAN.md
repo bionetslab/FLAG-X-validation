@@ -104,7 +104,9 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - [x] Eval `sample_order_robustness_eval.py` (2026-11-27, `DONE.md`): share of passing trials (counts only; CI later if needed), per-trial minimal n_samples, share by n; failed trials count as not passing; δ sweep; both stability variants; no arm comparison (figures). Tested on dummy results.
   - [ ] Run (after the step-8 eval); figure script `plot_sample_order_robustness.py` (arm comparison),
 - NK refinement (reviewer comment on the label refinement): `nk_refinement.py` (implemented 2026-11-30, `DONE.md`). RF / HGB / MLP / SOM trained on the old and on the re-gated NK labels of `imstat_nk`, each evaluated against both (4 train × eval combinations), Imstat outer splits, 3 seeds, overall best config (SOM 100 epochs), local CPU server, env `fx_flagx_cpu`.
-  - [ ] Run (user); aggregation / analysis / figure later.
+  - [ ] Run (user, started 2026-11-30 in three screen sessions).
+  - [x] Eval (`nk_refinement.py eval`) and figure `plot_nk_refinement.py` (2026-11-30); comparisons in `working_notes/nk_refinement.md`. Tested on partial results.
+  - [ ] After the run: final eval + figure, interpretation (ON − OO > 0, see `DONE.md`), text for the reply.
 - probabilistic predictions / abstention behaviour,
 - channel leave-out,
 - class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without),
