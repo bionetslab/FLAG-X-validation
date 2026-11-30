@@ -7,6 +7,10 @@ Output per dataset in data/curated/<dataset>/:
   (Imstat: donor and lysis reagent from IMSTAT_SAMPLE_INFO)
 - meta_labels.csv: new integer label, original label(s), short name, description
 
+imstat_nk (NK re-gating of Imstat, from Kaluza CSV exports instead of FCS): same samples and sample names as imstat,
+events as exported, two label files per sample instead of _y.npy: sample_<NNN>_y_old.npy (NK from the original Imstat
+gating, column pop_old) and sample_<NNN>_y_new.npy (NK from the re-gating, column population); 1 = NK, 0 = other.
+
 Files are loaded with flagx (one FlowDataManager per file). If an FCS file contains a spillover matrix, the sample is
 compensated with flagx; no other transformation is applied. Channels are renamed with the per-dataset channel name
 mapping below (keys: $PnN, for BLAST110 $PnS); config.CHANNELS decides which channels are kept and their order.
@@ -74,6 +78,82 @@ def curate_imstat():
         })
 
     save_meta(dataset, meta, IMSTAT_LABEL_MAP, IMSTAT_LABEL_NAMES)
+
+
+# ### Imstat NK (NK vs. rest, re-gated) ################################################################################
+
+# Kaluza export of the NK re-gating: 9 batches, each '<stem>_concat.csv' (events of all batch samples) + '<stem>.txt'
+# (batch file list in order). Events are taken as they are (samples > 50k events were downsampled to 50k for the
+# re-gating); sample i of imstat_nk is sample i of imstat (same name), so the Imstat splits are reused.
+IMSTAT_NK_RAW = os.path.join(DATA_RAW, 'imstat_nk', 'analysis')
+# pop_old: original Imstat label k = 1..8 (see IMSTAT_LABEL_MAP), rescaled by Kaluza to 8 equidistant values
+# 52428.8 ... 996147.2 (printed with one decimal)
+IMSTAT_NK_POP_OLD_RANGE = (52428.8, 996147.2)
+IMSTAT_NK_OLD_NK = 3  # Original Imstat label of NK cells
+IMSTAT_NK_NEW_NK = 1  # 'population' column: 1 NK, 2 rest
+IMSTAT_NK_LABEL_NAMES = {0: ('O', 'other events'), 1: ('NK', 'NK cells')}
+
+
+def curate_imstat_nk():
+    dataset = 'imstat_nk'
+    imstat_meta = pd.read_csv(os.path.join(DATA_CURATED, 'imstat', 'meta_samples.csv'))
+
+    # Split the batches into samples: sorted unique sample_idx values <-> file order of the batch txt
+    rows = {}  # filename_original -> (batch, events DataFrame)
+    for fn in sorted(f for f in os.listdir(IMSTAT_NK_RAW) if f.endswith('_concat.csv')):
+        stem = fn[:-len('_concat.csv')]
+        df = pd.read_csv(os.path.join(IMSTAT_NK_RAW, fn))
+        with open(os.path.join(IMSTAT_NK_RAW, stem + '.txt')) as f:
+            files = re.findall(r'"([^"]+\.fcs)"', f.read())
+        idx = np.sort(df['sample_idx'].unique())
+        if len(idx) != len(files):
+            raise ValueError('{}: {} sample_idx values but {} files in the txt'.format(fn, len(idx), len(files)))
+        for i, f_orig in zip(idx, files):
+            if f_orig in rows:
+                raise ValueError('{} occurs in more than one batch'.format(f_orig))
+            rows[f_orig] = (stem, df[df['sample_idx'] == i])  # rows = {sample_filename: (batch_stem, sample_df)}
+    if sorted(rows) != sorted(imstat_meta['filename_original']):
+        raise ValueError('Files of the NK batches do not match the Imstat samples')
+
+    out_dir = os.path.join(DATA_CURATED, dataset)
+    os.makedirs(out_dir, exist_ok=True)
+    meta = []
+    for _, r in imstat_meta.iterrows():  # Imstat order and sample names
+        batch, df = rows[r['filename_original']]
+        X = df.rename(columns=IMSTAT_CHANNEL_MAP)[CHANNELS['imstat']].to_numpy(dtype=np.float32)
+
+        lo, hi = IMSTAT_NK_POP_OLD_RANGE
+        k = (df['pop_old'].to_numpy() - lo) / ((hi - lo) / 7) + 1
+        if np.abs(k - np.round(k)).max() > 0.01 or k.min() < 0.99 or k.max() > 8.01:
+            raise ValueError('Unknown pop_old values: {}'.format(sorted(set(df['pop_old']))))
+        y_old = (np.round(k) == IMSTAT_NK_OLD_NK).astype(np.int32)
+
+        unknown = set(df['population']) - {1, 2}
+        if unknown:
+            raise ValueError('Unknown population values: {}'.format(sorted(unknown)))
+        y_new = (df['population'] == IMSTAT_NK_NEW_NK).to_numpy().astype(np.int32)
+
+        sample = r['sample']
+        np.save(os.path.join(out_dir, sample + '_X.npy'), X)
+        np.save(os.path.join(out_dir, sample + '_y_old.npy'), y_old)
+        np.save(os.path.join(out_dir, sample + '_y_new.npy'), y_new)
+        meta.append({
+            'sample': sample,
+            'filename_original': r['filename_original'],
+            'donor_id': r['donor_id'],
+            'lysis': r['lysis'],
+            'batch': batch,
+            'n_events': len(X),
+        })
+
+    pd.DataFrame([
+        {'label': 0, 'label_original_old': '1;2;4;5;6;7;8', 'label_original_new': '2',
+         'name': IMSTAT_NK_LABEL_NAMES[0][0], 'description': IMSTAT_NK_LABEL_NAMES[0][1]},
+        {'label': 1, 'label_original_old': '3', 'label_original_new': '1',
+         'name': IMSTAT_NK_LABEL_NAMES[1][0], 'description': IMSTAT_NK_LABEL_NAMES[1][1]},
+    ]).to_csv(os.path.join(out_dir, 'meta_labels.csv'), index=False)
+    # Written last: its existence marks the dataset as complete
+    pd.DataFrame(meta).to_csv(os.path.join(out_dir, 'meta_samples.csv'), index=False)
 
 
 # ### Lymphoma (Lt1, Lt2, binary variants Lt1b, Lt2b) ##################################################################
@@ -333,6 +413,7 @@ if __name__ == '__main__':
 
     curate_functions = {
         'imstat': curate_imstat,
+        'imstat_nk': curate_imstat_nk,
         'lt1': lambda: curate_lymphoma('lt1'),
         'lt2': lambda: curate_lymphoma('lt2'),
         'lt1b': lambda: curate_lymphoma('lt1b'),
