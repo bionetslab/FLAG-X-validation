@@ -60,8 +60,8 @@ def cap_hit(method, params, fit_info):
         fit_info (dict or None): The atom results JSON 'fit_info' (only HGB, GMM-Mocking and MLP store one).
 
     Returns:
-        bool or None: HGB: n_iter >= max_iter; GMM-Mocking: a per-class mixture did not converge; MLP with early
-        stopping: epochs_trained >= n_epochs. None for every other method / config (no cap or nothing stored).
+        bool or None: HGB: n_iter >= max_iter; GMM-Mocking: a per-class mixture did not converge; MLP (also mlp_cpu / mlp_gpu of
+        benchmark_local.py) with early stopping: epochs_trained >= n_epochs. None for every other method / config (no cap or nothing stored).
     """
     if not fit_info:
         return None
@@ -69,7 +69,7 @@ def cap_hit(method, params, fit_info):
         return bool(fit_info['n_iter'] >= params['max_iter'])
     if method == 'gmm_mocking':
         return not all(fit_info['converged'])
-    if method == 'mlp':
+    if method in ('mlp', 'mlp_cpu', 'mlp_gpu'):  # mlp_cpu / mlp_gpu: benchmark_local.py
         return bool(fit_info['epochs_trained'] >= params['n_epochs']) if params['early_stopping'] else None
     return None
 

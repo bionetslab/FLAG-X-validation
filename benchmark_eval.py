@@ -28,7 +28,8 @@ Failure type of an atom (validation.eval_helpers.failure_type), columns failure 
 
 Outputs (<out> = results/benchmark_eval by default):
     atoms.csv   fit table, one row per manifest atom: atom_id, method, dataset, split, seed, config_id, param_source,
-                train_downsampling, atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
+                train_downsampling, [runner, n_samples, n_events, cell_source: only for benchmark_local.py manifests],
+                atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
                 n_train_samples, n_train_events, fit_s, fit_peak_mb, fit_peak_increase_mb, fit_gpu_peak_mb, host,
                 gpu, n_threads, cap_hit, fit_info_<key> (scalar fit_info entries)
                 (fit_s = wall time of preprocessing fit + build + fit; *_peak_mb = peak RSS of the process tree,
@@ -123,6 +124,9 @@ OUT_DIR = os.path.join(config.RESULTS, 'benchmark_eval')
 OVERWRITE = False
 
 ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_downsampling']
+# Optional manifest columns passed through to atoms.csv (after param_source) if the manifest has them
+# (benchmark_local.py: runner and minimal cell); the step-7 manifests have none of them
+CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source']
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -201,7 +205,7 @@ def atom_table(manifest, in_dir):
         status = 'missing' if d is None else d['status']
         log_path, log_text = logs.get(r['atom_id'], (None, None))
         failure, error = failure_type(status, None if d is None else d.get('error'), log_text)
-        row = dict((c, r[c]) for c in ID_COLS + ['param_source'])
+        row = dict((c, r[c]) for c in ID_COLS + ['param_source'] + [c for c in CELL_COLS if c in r])
         row.update({'split': int(r['split']), 'seed': int(r['seed']), 'atom_status': status,
                     'phase': None if d is None else d.get('phase'), 'failure': failure,
                     'failure_phase': '' if status in ('ok', 'missing') else (d.get('phase') or ''),
@@ -228,7 +232,8 @@ def atom_table(manifest, in_dir):
                 if not isinstance(v, (list, dict)):
                     row['fit_info_' + k] = v
         rows.append(row)
-    cols = (ID_COLS + ['param_source', 'atom_status', 'phase', 'failure', 'failure_phase', 'error', 'log',
+    extra = [c for c in CELL_COLS if manifest and c in manifest[0]]
+    cols = (ID_COLS + ['param_source'] + extra + ['atom_status', 'phase', 'failure', 'failure_phase', 'error', 'log',
                        'n_test_done', 'n_test', 'n_train_samples', 'n_train_events', 'fit_s', 'fit_peak_mb',
                        'fit_peak_increase_mb', 'fit_gpu_peak_mb', 'host', 'gpu', 'n_threads', 'cap_hit'])
     t = pd.DataFrame(rows)

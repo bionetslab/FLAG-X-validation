@@ -34,7 +34,9 @@ is added at run time (flagx MLPClassifier(device=...)); mlp_gpu fails without CU
 Commands:
     python benchmark_local.py manifest [--configs PATH] [--out DIR]
         Writes the frozen atom list <out>/manifests/benchmark_local.csv (order method -> dataset -> split -> seed) and
-        prints the cells per method x dataset. Any env with numpy works.
+        prints the cells per method x dataset. Any env with numpy works. The columns are a superset of the step-7
+        manifest (train_downsampling = null; the cell is in n_samples / n_events), so benchmark.atom_paths and
+        benchmark_eval.py work on it unchanged (benchmark_local_eval.py).
     python benchmark_local.py run <method> [<method> ...] [--out DIR] [--smoke]
         Runs all atoms of the methods sequentially. Atoms with status 'ok' are skipped (OVERWRITE = False), started /
         failed ones are rerun. --smoke: first split and seed 0 of every dataset only, at most SMOKE['n_train'] training samples x SMOKE['n_events'] events,
@@ -66,7 +68,7 @@ import numpy as np
 
 import config
 import training_data_requirements as tdr
-from benchmark import save_npz
+from benchmark import atom_paths, save_npz  # Same paths as step 7 (train_downsampling = null)
 from validation.core.data import load_meta_labels, load_sample, load_split, outer_splits
 from validation.core.evaluation import class_counts, confusion_counts
 from validation.core.preprocessing import preprocessor_state, shared_preprocessor
@@ -134,14 +136,6 @@ def atom_stem(split, seed):
     return 'split_{}_seed_{}'.format(split, seed)
 
 
-def atom_paths(out, row):
-    """(json, counts csv, predictions dir) of a manifest row."""
-    stem = atom_stem(row['split'], row['seed'])
-    rel = os.path.join(row['method'], row['dataset'])
-    return (os.path.join(out, 'atoms', rel, stem + '.json'), os.path.join(out, 'counts', rel, stem + '.csv'),
-            os.path.join(out, 'predictions', rel, stem))
-
-
 def write_manifest(out, configs_path):
     cells = minimal_cells(configs_path, STABLE)
     sizes = dict((d, tdr.sample_sizes(d)) for d in DATASETS)
@@ -163,12 +157,12 @@ def write_manifest(out, configs_path):
                     n_train = sum(sizes[dataset][s] if ne == 'all' else min(sizes[dataset][s], ne) for s in selected)
                     rows.append([index, '{}__{}__{}'.format(method, dataset, atom_stem(split, seed)), method, runner,
                                  dataset, split, seed, ns, ne, source, STABLE, len(train), len(selected), n_train,
-                                 cid, psource, json.dumps(params, sort_keys=True)])
+                                 cid, psource, json.dumps(params, sort_keys=True), json.dumps(None)])
                     index += 1
     path = os.path.join(out, 'manifests', MANIFEST)
     save_csv(path, ['index', 'atom_id', 'method', 'runner', 'dataset', 'split', 'seed', 'n_samples', 'n_events',
                     'cell_source', 'stable', 'n_train_samples_split', 'n_train_samples', 'n_train_events',
-                    'config_id', 'param_source', 'params'], rows)
+                    'config_id', 'param_source', 'params', 'train_downsampling'], rows)
     print('{:<8} {}'.format('method', '  '.join('{:>12}'.format(d) for d in DATASETS)))
     for method in METHODS:
         print('{:<8} {}'.format(method, '  '.join('{:>12}'.format(report[(method, d)].replace(' (fallback_all)', '*'))
