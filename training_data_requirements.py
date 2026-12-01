@@ -553,13 +553,22 @@ def finish_atom(out, row, returncode, timed_out, wall_s, atom_limit):
 
 
 def slurm_time_left():
-    """Seconds left of the current SLURM job (squeue %L: [D-]HH:MM:SS or MM:SS), None outside SLURM or on failure."""
+    """
+    Seconds left of the current SLURM job (squeue %L: [D-]HH:MM:SS or MM:SS), None outside SLURM or on failure.
+
+    Array tasks are queried as <array job id>_<task id>: the task that starts last carries the array's own job id as
+    SLURM_JOB_ID, and 'squeue -j <array job id>' lists all remaining tasks of the array (fixed 2026-12-01).
+    """
     job = os.environ.get('SLURM_JOB_ID')
     if not job:
         return None
+    if os.environ.get('SLURM_ARRAY_JOB_ID') and os.environ.get('SLURM_ARRAY_TASK_ID'):
+        job = '{}_{}'.format(os.environ['SLURM_ARRAY_JOB_ID'], os.environ['SLURM_ARRAY_TASK_ID'])
     try:
         s = subprocess.check_output(['squeue', '-j', job, '-h', '-o', '%L'], universal_newlines=True,
                                     timeout=60).strip()  # The controller can hang
+        if len(s.splitlines()) != 1:
+            raise ValueError('expected one squeue line for job {}, got {!r}'.format(job, s))
         days = 0
         if '-' in s:
             d, s = s.split('-', 1)
