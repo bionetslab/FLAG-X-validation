@@ -67,23 +67,51 @@ ON − OO: the model trained on the old labels
 
 ## Findings
 
+Final results (all 120 atoms, 125 test samples per comparison). F1 of NK, mean Δ [95 % donor-bootstrap CI]:
+
+| | NN − OO | NO − OO | NN − NO | ON − OO |
+|---|---|---|---|---|
+| RF | +0.022 [0.012, 0.034] | −0.004 [−0.006, −0.002] | +0.025 [0.015, 0.038] | +0.015 [0.006, 0.026] |
+| HGB | +0.032 [0.013, 0.062] | +0.006 [−0.004, 0.025] | +0.026 [0.016, 0.038] | +0.011 [0.004, 0.021] |
+| MLP | +0.025 [0.013, 0.042] | −0.000 [−0.004, 0.006] | +0.026 [0.016, 0.038] | +0.014 [0.007, 0.024] |
+| SOM | +0.024 [0.015, 0.037] | −0.001 [−0.001, −0.000] | +0.025 [0.015, 0.037] | +0.024 [0.015, 0.037] |
+
+- NN − OO, NN − NO, ON − OO: CI above 0 for every method (significant), means +0.011 to +0.032, CIs mostly overlapping δ = 0.02 (not shown to exceed the margin; the possible effect is bounded by the label change itself).
+- NO − OO: within ±δ for RF, MLP, SOM (equivalence); not for HGB (CI up to +0.025), see the exception below.
+- The gain against the new reference comes from recall, not precision: ON − OO precision ≈ 0 for RF / HGB / MLP (within ±δ), recall +0.025 to +0.037. Consistent with the label changes (NK → other dominates): the events removed from NK are mostly ones the old-trained models did not call NK anyway.
+- Macro F1 (R1.3): same pattern, about half the size (NN − OO +0.011 to +0.016).
+
+**Exception: donor 23.** All five samples of donor 23 (sample_106–110, test fold 2) are among the nine most strongly re-gated samples (17–28 % of the old NK events removed vs. a median of 2 %): a donor-level systematic difference in the original gating, not scattered noise. On this donor the HGB trained on the old labels (of the other donors) predicts far too many NK events in two samples (sample_107 / 108: ~1,100–1,300 predicted vs. ~250 true, precision ~0.18 even against the old labels; all three seeds), MLP likewise but weaker (precision 0.49 / 0.65); trained on the refined labels both predict ~200 (precision > 0.9). RF and SOM are unaffected. These samples alone make HGB's NO − OO positive (mean F1 +0.006; without the five samples of sample_032 / 107–110: −0.003). So for HGB and MLP, training on refined labels clearly helps on this atypical donor, judged even by the old labels. This is the opposite of R4.8's concern (refined training labels did not hurt, but fixed an extrapolation failure on an atypical donor).
+
 If NO − OO ≈ 0 and NN − OO ≈ NN − NO, the whole effect comes from changing the reference, not from retraining.
 
-1. Retraining on refined labels barely changes the models. The models trained on old and on new labels make almost the same predictions. NO − OO ≈ 0 says they agree equally well with the old labels, and ON − OO ≈ NN − NO says they agree about equally well with the new labels. Changing 4 % of the NK labels (0.1 % of the events in a typical sample) is too little for RF, HGB, MLP or SOM to learn anything different. The models are robust to label noise of this size.
+1. Retraining on refined labels barely changes the models. The models trained on old and on new labels make almost the same predictions. NO − OO ≈ 0 says they agree equally well with the old labels, and ON − OO ≈ NN − NO says they agree about equally well with the new labels. Changing 4 % of the NK labels (0.1 % of the events in a typical sample) is too little for RF, HGB, MLP or SOM to learn anything different. The models are robust to label noise of this size. Exception: HGB and MLP on donor 23 (see above), where retraining on the refined labels fixes strong over-prediction of NK.
 2. The refinement changed the labels, not the models. Every model agrees better with the new labels, whichever labels it was trained on. So the refined events were mostly ones the models had already classified "the other way": models trained on the old gating didn't reproduce those labels, because the labels didn't fit the structure of the rest of the data. The re-gating moved labels to where the models already put them.
-3. The refinement improves the reference, not the classifier. Its value is a cleaner reference for evaluation, and for anything that counts populations directly (e.g. NK frequencies per sample). It is not a better training set. That is a fair, modest claim: the refined labels are more consistent with the structure models learn across donors.
+3. The refinement improves the reference, not the classifier. Its value is a cleaner reference for evaluation, and for anything that counts populations directly (e.g. NK frequencies per sample). On average it is not a better training set (except for HGB / MLP on donor 23). That is a fair, modest claim: the refined labels are more consistent with the structure models learn across donors.
+
+## Caveats
+ON − OO > 0 together with NO − OO ≈ 0 suggests that, for this example, refinement is not needed for model training: models trained on the unrefined labels already predict close to the refined labels, and retraining on the refined labels hardly changes them. At this noise level the models smooth over inconsistent labels on their own. How far this generalizes is limited:
+
+1. **It only covers scattered noise, not systematic errors.** Classifiers average out labels that are inconsistent across events and donors, here about 4 % of the NK events, mostly at the gate boundary. A systematic error, such as a gate set wrongly in many samples the same way or a subpopulation that is consistently mis-gated, gets learned, not corrected. Refinement can still matter for training in those cases. Donor 23 is such a case on a small scale (a whole donor re-gated by ~20 %): there the refined training labels changed HGB / MLP predictions substantially, while RF and SOM were robust.
+2. **It's not only outliers.** 2,263 events were added to NK, not just removed. It's better described as inconsistent labelling at the boundary than as outlier removal.
+3. **Agreement isn't correctness (R4.8).** ON − OO > 0 means the models and the refined gating agree. It can't tell apart "the refinement corrects errors that the models already ignore" and "the models and the refinement share the same bias toward typical phenotypes": both give the same pattern. Only an independent reference could separate them, and we don't have one. If the re-gating was guided by model disagreements, the agreement is also partly built in by construction.
+4. **Evaluation and counts still benefit.** Even if training doesn't need it, scores measured against unrefined labels underestimate the models (OO < ON), and anything that uses the labels directly, such as NK frequencies per sample or the reference for a benchmark, gets better. The few heavily re-gated samples (up to 39 % of NK changed) are where it matters most, for both evaluation and quality control of the manual gating.
+
+For the paper this shifts the claim for Workflow 1: its value lies in curating the reference (consistent labels for evaluation and reporting, flagging inconsistently gated samples), not in better training data. Whether that fits how Workflow 1 is presented in the manuscript is open.
 
 ## Statistics
 - Sample value = mean over the seeds (NaN-skipping, e.g. precision without NK predictions).
 - Summary per method × metric × comparison: mean / sd of both conditions and of Δ, median / quartiles of Δ, counts
   of Δ > 0 / < 0 / = 0, 95 % percentile bootstrap CI of the mean Δ. Bootstrap over **donors** (26, cluster bootstrap:
   resample donors, mean over all their samples), 10,000 resamples shared by all rows.
-- Box = median / IQR (distribution over samples), mean marker + CI bar = inference (mean, as elsewhere in the paper).
+- Median line (distribution over samples), mean marker + CI bar = inference (mean, as elsewhere in the paper).
   They will differ: most samples barely changed (Δ ≈ 0), the mean is driven by the few strongly re-gated samples.
 
 ## Figure (`plot_nk_refinement.py`, env `fx_plot`)
-2 × 2 panels: A precision Δ, B recall Δ, C F1 Δ (x = the 4 primary comparisons, hue = method, box + strip, zero line, optional mean
-+ 95 % CI marker via `SHOW_MEAN_CI`), D label changes per sample (diverging bars: gained up, lost down, % of the old NK
+2 × 2 panels: A precision Δ, B recall Δ, C F1 Δ (x = the 4 primary comparisons, hue = method, points per sample, zero
+line; switches: `SHOW_BOX` (off), `SHOW_MEDIAN` (median line in the method color), `SHOW_DELTA_BAND` (±δ), `SHOW_MEAN_CI`
+(mean + 95 % CI), `DELTA_MAX_CAP` (points with |Δ| above it as open rings at the edge; display only). Boxes are off by default: on the y-range set by a few strongly re-gated samples they collapse to a thin
+strip at 0 and compete with the CI, which carries the story (equivalence within ±δ, shift above 0)), D label changes per sample (diverging bars: gained up, lost down, % of the old NK
 events, samples sorted by total change). Shared y-range for A–C.
 
 ## Outputs (`results/nk_refinement/`)

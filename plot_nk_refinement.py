@@ -3,9 +3,12 @@ NK refinement figure (reviewer comments R1.3, R3.3, R4.8; working_notes/nk_refin
 
     nk_refinement.pdf   2 x 2 panels:
         A / B / C   paired per-sample deltas of precision / recall / F1 of NK for the COMPARISONS (x) and methods
-                    (hue): box = median and quartiles, whiskers 1.5 IQR, no fliers, every test sample drawn as a point
-                    (its delta of the seed means); dashed line at 0; with SHOW_DELTA_BAND a light grey band at ±config.DELTA; with SHOW_MEAN_CI the mean delta and its 95 %
-                    bootstrap CI (donors) as a white diamond with a bar (CI_COLOR). One y-range for A-C.
+                    (hue): every test sample drawn as a point (its delta of the seed means); dashed line at 0;
+                    optional (switches below): box (SHOW_BOX: median and quartiles, whiskers 1.5 IQR, no fliers),
+                    median as a horizontal line in the method color (SHOW_MEDIAN), light grey band at ±config.DELTA
+                    (SHOW_DELTA_BAND), mean delta and its 95 % bootstrap CI (donors) as a white diamond with a bar
+                    (SHOW_MEAN_CI, CI_COLOR). Points with |delta| > DELTA_MAX_CAP as open rings at the edge
+                    (display only). One y-range for A-C.
         D           label changes per sample: other -> NK (gained) upwards, NK -> other (lost) downwards, in % of the
                     sample's old NK events; samples sorted by the total change.
 
@@ -49,7 +52,14 @@ COMPARISONS = [
     ('ON-OO', 'ON − OO'),
 ]
 METRIC_PANELS = [('prec', 'Δ precision (NK)'), ('rec', 'Δ recall (NK)'), ('f1', 'Δ F1 (NK)')]
-SHOW_MEAN_CI = True  # Mean delta + 95 % bootstrap CI on top of each box
+SHOW_BOX = False  # Box plot (median, quartiles, whiskers 1.5 IQR) behind the points
+SHOW_MEDIAN = True  # Median as a horizontal line in the method color
+MEDIAN_LINEWIDTH = 1.5
+# Points with |delta| > DELTA_MAX_CAP are drawn as open rings at +-DELTA_MAX_CAP (edge of the plot); None = no cap.
+# Display only: medians, means and CIs use all values.
+DELTA_MAX_CAP = 0.2
+N_LEGEND_COLS = 4  # Legend entries per row
+SHOW_MEAN_CI = True  # Mean delta + 95 % bootstrap CI on top of the points
 CI_COLOR = 'darkred'  # Mean marker edge and CI bar
 SHOW_DELTA_BAND = True  # Light grey band -DELTA .. +DELTA (config.DELTA, margin of steps 7 / 8)
 BAND_COLOR = '0.9'
@@ -71,7 +81,7 @@ def style(ax):
 
 
 def plot_deltas(ax, deltas, summary, metric, methods, rng):
-    """Boxes per comparison x method, points per sample, optional mean + CI."""
+    """Points per sample for each comparison x method; optional box, median line, mean + CI."""
     w = GROUP_WIDTH / len(methods)
     for i, (comp, _) in enumerate(COMPARISONS):
         for j, m in enumerate(methods):
@@ -81,12 +91,20 @@ def plot_deltas(ax, deltas, summary, metric, methods, rng):
             if len(d) == 0:
                 continue
             color = METHOD_COLORS[m]
-            ax.boxplot([d], positions=[x], widths=w * 0.8, showfliers=False, patch_artist=True,
-                       boxprops={'facecolor': color, 'alpha': 0.9, 'edgecolor': 'black', 'linewidth': 0.6},
-                       medianprops={'color': 'black', 'linewidth': 0.9},
-                       whiskerprops={'linewidth': 0.6}, capprops={'linewidth': 0.6}, zorder=2)
-            ax.scatter(x + rng.uniform(-JITTER, JITTER, len(d)), d, s=3, color=color, edgecolors='black',
-                       linewidths=0.2, alpha=0.6, zorder=3)
+            if SHOW_BOX:
+                ax.boxplot([d], positions=[x], widths=w * 0.8, showfliers=False, patch_artist=True,
+                           boxprops={'facecolor': color, 'alpha': 0.9, 'edgecolor': 'black', 'linewidth': 0.6},
+                           medianprops={'color': 'black', 'linewidth': 0.9},
+                           whiskerprops={'linewidth': 0.6}, capprops={'linewidth': 0.6}, zorder=2)
+            xj = x + rng.uniform(-JITTER, JITTER, len(d))
+            out = np.zeros(len(d), bool) if DELTA_MAX_CAP is None else np.abs(d) > DELTA_MAX_CAP
+            ax.scatter(xj[~out], d[~out], s=3, color=color, edgecolors='black', linewidths=0.2,
+                       alpha=0.6 if SHOW_BOX else 0.8, zorder=3)
+            if out.any():  # Beyond the cap: open rings at the edge
+                ax.scatter(xj[out], np.sign(d[out]) * DELTA_MAX_CAP, s=8, facecolors='none', edgecolors=color,
+                           linewidths=0.6, zorder=3, clip_on=False)
+            if SHOW_MEDIAN:
+                ax.hlines(np.median(d), x - w * 0.4, x + w * 0.4, color=color, linewidth=MEDIAN_LINEWIDTH, zorder=3.5)
             if SHOW_MEAN_CI:
                 s = summary[(summary['comparison'] == comp) & (summary['method'] == m)
                             & (summary['metric'] == metric)].iloc[0]
@@ -136,6 +154,9 @@ def plot_figure(in_dir, path):
         panel_letter(ax, k)
     lo = min(ax.get_ylim()[0] for ax in delta_axes)
     hi = max(ax.get_ylim()[1] for ax in delta_axes)
+    if DELTA_MAX_CAP is not None:  # The rings sit on the cap; a small margin keeps them inside the axes
+        pad = 0.04 * DELTA_MAX_CAP
+        lo, hi = max(lo, -DELTA_MAX_CAP - pad), min(hi, DELTA_MAX_CAP + pad)
     for ax in delta_axes:
         ax.set_ylim(lo, hi)
     plot_label_changes(axes[1, 1], lc)
@@ -146,9 +167,13 @@ def plot_figure(in_dir, path):
     if SHOW_MEAN_CI:
         handles.append(Line2D([], [], linestyle='-', color=CI_COLOR, marker='D', markersize=3,
                               markerfacecolor='white', markeredgewidth=0.6, label='Mean Δ, 95 % CI'))
+    if DELTA_MAX_CAP is not None:
+        handles.append(Line2D([], [], linestyle='', marker='o', markersize=3, markerfacecolor='none',
+                              markeredgecolor='0.3', markeredgewidth=0.6,
+                              label='|Δ| > {:g} (at the edge)'.format(DELTA_MAX_CAP)))
     if SHOW_DELTA_BAND:
         handles.append(Patch(facecolor=BAND_COLOR, edgecolor='none', label='±δ = {:g}'.format(DELTA)))
-    fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False, columnspacing=1.2,
+    fig.legend(handles=handles, loc='outside lower center', ncol=min(len(handles), N_LEGEND_COLS), frameon=False, columnspacing=1.2,
                handlelength=1.5)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path)
