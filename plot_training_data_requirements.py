@@ -18,7 +18,8 @@ cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a li
                      cross. One y-range for all panels (from MAIN_YMIN; R4.5: no truncated, differing axes).
     delta_per_events.pdf   one row per dataset, one column per method; x = training samples, y = mean paired
                      difference d = score(cell) - score(full-data model) over the test samples, with its 95 % CI
-                     (band); one line per events cap; line at 0 annotated with the full-data score (3 decimals);
+                     (band); one line per events cap (a line cut off by the resource budget ends with a cross, as in
+                     delta_main.pdf); line at 0 annotated with the full-data score (3 decimals);
                      dotted line at -delta (PRIMARY_DELTA); red ring = minimal cell (paired non-inferiority
                      at delta: lower CI bound > -delta; greedy: fewest samples, then fewest events; STABLE). One
                      common y-range D_YLIM (lower values are cut off).
@@ -268,10 +269,11 @@ def annotate_full(ax, items, corner=False):
     ax.add_artist(box)
 
 
-def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None):
+def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None, atoms=None):
     """
     One line per events cap of a method x dataset (c: pooled eligible rows; rows: all pooled rows, for the step-7
-    alias); optional CI band from columns lo / hi.
+    alias and, with atoms, the budget cut); optional CI band from columns lo / hi. Lines in N_EVENTS order, each with
+    its markers (draw_curve), so the plot order holds.
     """
     for ne in N_EVENTS:
         g = c[c['n_events'] == ne]
@@ -279,7 +281,11 @@ def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None):
             continue
         color = event_color(ne)
         alias = full_alias(rows[rows['n_events'] == ne], dataset) if rows is not None else None
-        draw_curve(ax, g, col, color, alias=alias)
+        cut = None
+        if rows is not None and atoms is not None:
+            r = rows[rows['n_events'] == ne]
+            cut = budget_cut(r, atoms, r['method'].iloc[0], dataset) if len(r) else None
+        draw_curve(ax, g, col, color, cut, alias=alias)
         if SHOW_CI and lo is not None:
             ax.fill_between(g['x'], g[lo], g[hi], color=color, alpha=0.15, lw=0)
 
@@ -421,7 +427,7 @@ def plot_delta_main(curves, samples, atoms, path, n_events, methods):
     plt.close(fig)
 
 
-def plot_delta_per_events(curves, minimal, samples, path):
+def plot_delta_per_events(curves, minimal, samples, atoms, path):
     """Mean paired difference to the full-data model per events cap, with the minimal cell at PRIMARY_DELTA."""
     c = pooled(curves)
     full = full_data_scores(samples)
@@ -438,7 +444,7 @@ def plot_delta_per_events(curves, minimal, samples, path):
             ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
             g = c[(c['dataset'] == d) & (c['method'] == m)]
             rows = curves[(curves['scope'] == 'pooled') & (curves['dataset'] == d) & (curves['method'] == m)]
-            event_lines(ax, g, 'mean_d', 'ci_low', 'ci_high', rows=rows, dataset=d)
+            event_lines(ax, g, 'mean_d', 'ci_low', 'ci_high', rows=rows, dataset=d, atoms=atoms)
             r = mn[(mn['dataset'] == d) & (mn['method'] == m)]
             if len(r):
                 r = r.iloc[0]
@@ -453,6 +459,7 @@ def plot_delta_per_events(curves, minimal, samples, path):
                        Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
                               label='all data'),
                        Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
+                       Line2D([], [], color='0.3', ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, label='budget limit'),
                        Line2D([], [], ls='', marker='o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
                               label='minimal')])
     fig.savefig(path)
@@ -618,7 +625,7 @@ def main(in_dir, out_dir):
     atoms = read_table(os.path.join(in_dir, 'atoms.csv'))
     figures = [
         ('delta_main.pdf', lambda p: plot_delta_main(curves, samples, atoms, p, MAIN_EVENTS, MAIN_METHODS)),
-        ('delta_per_events.pdf', lambda p: plot_delta_per_events(curves, minimal, samples, p)),
+        ('delta_per_events.pdf', lambda p: plot_delta_per_events(curves, minimal, samples, atoms, p)),
         ('delta_sensitivity.pdf', lambda p: plot_sensitivity(curves, minimal, p)),
         ('minority_scatter.pdf', lambda p: plot_minority_scatter(curves, samples, in_dir, p)),
     ]
