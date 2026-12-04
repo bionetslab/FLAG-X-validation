@@ -1,6 +1,6 @@
 # Benchmark plan
 
-Status: steps 0–6 done (2026-11-11); step 7: final run done (1373 / 1400 atoms ok, 2026-11-27), eval tables and figures on the final results (2026-11-27); step 8 (training data requirements): `training_data_requirements.py` implemented and smoke-tested (2026-11-17), run done (2026-11-30 to 2026-12-04, grid and SOM epochs of 2026-11-30), eval on the final results (2026-12-04); figures on the final results and the stability rule open. Built from `NOTES.md`.
+Status: steps 0–6 done (2026-11-11); step 7: final run done (1373 / 1400 atoms ok, 2026-11-27), eval tables and figures on the final results (2026-11-27); step 8 (training data requirements): `training_data_requirements.py` implemented and smoke-tested (2026-11-17), run done (2026-11-30 to 2026-12-04, grid and SOM epochs of 2026-11-30), eval on the final results (2026-12-04), stability rule = primary variant and figures reworked on the final results (2026-12-04); `STABLE` in the step-9 scripts open. Built from `NOTES.md`.
 
 This file holds the rules, the open todos and a one-line summary of each decision. What was done, with outputs, checks, findings and the reasoning behind each decision, is logged in `DONE.md` (append only). Small decisions (k, seeds, grids, ...) are made when we reach the step.
 
@@ -94,7 +94,8 @@ How the score, fit / predict time and memory depend on the number of training sa
 - [x] Eval (2026-11-25, `DONE.md`): `training_data_requirements_eval.py` (post-hoc budget, per-sample trial means paired with step 7, bootstrap curves per scope, minimal cells, cross-fitting, `minimal_configs.json`; training class counts per sample for the minority count figure); primary criterion paired non-inferiority δ = 0.02, greedy order; plan `working_notes/training_data_requirements_eval_plan.md`. Tested on a synthetic fixture only.
 - [x] Figures (2026-11-25, `DONE.md`): `plot_training_data_requirements.py` (Δ figures as the focus, minority count figures, legacy-style score figures kept), developed on dummy results; formatting in one final pass.
 - [x] Eval on the final results (2026-12-04, `results/training_data_requirements_eval/`, `DONE.md`). Step-9 config = pooled (user, 2026-12-02; cross-fitting only quantifies the selection bias).
-- [ ] Choose the stability rule (with / without; then `STABLE` in the step-9 scripts); figures on the final results (`figures/training_data_requirements/`) and the formatting pass (incl. x-axis).
+- [x] Stability rule = primary variant (user, 2026-12-04, `DONE.md`); figures on the final results reworked (2026-12-04, `DONE.md`): `delta_main`, `delta_per_events`, `delta_sensitivity`, `minority_scatter`.
+- [ ] Set `STABLE = True` in the step-9 scripts (`sample_order_robustness.py`, `benchmark_local.py`; `preprocessing_ablation.py` already `True`).
 
 ### Step 9: Follow-up experiments
 Reuse the same splits, curated data and runners; only the task list changes. Candidates from the legacy results (`legacy/results/`), to be confirmed (the reduced/minimal training sets come from step 8):

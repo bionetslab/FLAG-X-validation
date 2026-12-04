@@ -4,53 +4,46 @@ outputs of training_data_requirements_eval.py. Scores: macro F1, binary datasets
 ('F1 macro' / 'F1 binary' in the axis labels). Only the scope 'pooled' (all outer folds, trial means); only eligible
 cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a line has a gap there).
 
-    scores_all_events.pdf   main figure (as legacy fig5_num_samples): one panel per dataset; x = training samples
-                     (cells with all events per sample), y = mean score over the test samples (trial means, all folds
-                     pooled) with its 95 % bootstrap CI (band; patients resampled, donors for Imstat); one line per
-                     method (method colors); dashed horizontal line = the method's full-data score (step 7, seed
-                     means, mean over all test samples). One y-range for all panels (R4.5: no truncated, differing
-                     axes).
-    delta_all_events.pdf   the main figure as paired differences: same layout and cells, y = mean paired difference d
-                     = score(cell) - score(full-data model) over the test samples with its 95 % CI (band); solid line
-                     at 0 (= full-data model), dotted line at -delta (PRIMARY_DELTA); top left corner: 'All data:
-                     x | y | ...' = each method's full-data score (3 decimals, method colors). One y-range for all
-                     panels (at least down to -2 delta).
-    scores_per_events.pdf   supplementary (as legacy fig5s_num_samples_num_events): one row per dataset, one column
-                     per method; x = training samples, y = mean score; one line per events cap (events per training
-                     sample; color = cap); dashed line + grey band = full-data score and its 95 % CI. One y-range.
+    delta_main.pdf   main figure (as legacy fig5_num_samples, as paired differences): one panel per dataset
+                     (GRID_DATASETS order, GRID_COLS per row, legend in the free panels);
+                     x = training samples (cells with MAIN_EVENTS events per sample, the same cap for all methods:
+                     with all events the larger cells exceed the budget; cells with the same training data as all
+                     events, i.e. the cap is at least the largest selected sample, from the all-events cells), y = mean paired difference d =
+                     score(cell) - score(full-data model) over the test samples (trial means, all folds pooled) with
+                     its 95 % bootstrap CI (band; patients resampled, donors for Imstat); one line per method of
+                     MAIN_METHODS (method colors); solid line at 0 (= full-data model), dotted line at -delta (PRIMARY_DELTA); bottom right
+                     corner: 'All data: x | y | ...' = each method's full-data score (step 7, seed means, mean over
+                     all test samples; 3 decimals, method colors); a line cut off by the resource budget (larger
+                     cells not eligible because of a timeout / OOM / cutoff skip / post-hoc budget) ends with a
+                     cross. One y-range for all panels (from MAIN_YMIN; R4.5: no truncated, differing axes).
     delta_per_events.pdf   one row per dataset, one column per method; x = training samples, y = mean paired
                      difference d = score(cell) - score(full-data model) over the test samples, with its 95 % CI
                      (band); one line per events cap; line at 0 annotated with the full-data score (3 decimals);
                      dotted line at -delta (PRIMARY_DELTA); red ring = minimal cell (paired non-inferiority
                      at delta: lower CI bound > -delta; greedy: fewest samples, then fewest events; STABLE). One
                      common y-range D_YLIM (lower values are cut off).
-    delta_sensitivity.pdf   minimal training configuration over the margin delta (the delta grid of the eval,
-                     training_data_requirements_eval.DELTAS; log axis): two panels per dataset, left = training
-                     samples of the greedy minimal cell, right = total training events of the joint minimal cell (mean
-                     over the 15 lanes; log axis); one step line per method; vertical dotted line at PRIMARY_DELTA. No
-                     line where no cell passes.
-
-    minority_sensitivity.pdf   as delta_sensitivity.pdf, greedy rule only: left = training samples of the greedy
-                     minimal cell, right = its minority count = the smallest class count of the whole training set
-                     (per-sample class counts after downsampling summed over the training samples, minimum over all
-                     classes of the dataset, no class excluded; 0 if a class is missing from the training set). One
-                     value per lane (outer fold x trial, 15 per cell): line = median over the lanes, band = min-max.
-                     symlog y-axis (linear below 1), so 0 is shown. No class label: the minority class is not the same
-                     in every training set (mostly one class per dataset, other classes at 1-2 training samples).
-                     Lanes where the cell is the step-7 model (('all', 'all') alias) have no class counts and are left
-                     out.
+    delta_sensitivity.pdf   greedy minimal cell over the margin delta (the delta grid of the eval,
+                     training_data_requirements_eval.DELTAS; log axis): one panel per dataset (layout as
+                     delta_main.pdf), y = its training samples; one step line per method; vertical dotted line at PRIMARY_DELTA. No line where no cell
+                     passes.
 
     minority_scatter.pdf   (as legacy fig6s_minority_count, with Δ) one row per dataset, one column per method; one
                      point per completed atom (status ok and in budget; cell x outer fold x trial, i.e. one trained
-                     model): x = minority count of its training set (as in minority_sensitivity.pdf; symlog, so 0 is
-                     shown), y = Δ = mean over the fold's test samples of (atom score - full-data score); color =
+                     model): x = minority count of its training set = the smallest class count of the whole training
+                     set (per-sample class counts after downsampling summed over the training samples, minimum over
+                     all classes of the dataset, no class excluded; 0 if a class is missing from the training set;
+                     symlog, so 0 is shown), y = Δ = mean over the fold's test samples of (atom score - full-data score); color =
                      training samples. Points below SCATTER_YMIN are drawn at it as open markers. r_S = Spearman
                      correlation of the panel's points, descriptive only (no p-value: the points share test samples
                      and nested training data, so they are not independent). Lines at 0 and -delta.
 
-x-axis of the curve figures: the union of the training sample grids of all datasets (training_data_requirements.N_SAMPLES)
-at equal spacing (one position per grid value, so not a log scale: the grid is denser between 16 and 64); 'all' = all
-training samples of the fold (75-101, FlowCyt 24).
+Training samples axis (x of delta_main / delta_per_events, y of delta_sensitivity): log2 scale, ticks = powers of 2;
+'all' = all training samples of the fold, drawn at the mean number of training samples per fold (split CSVs: Imstat 100,
+Flowcyt 24, LT 78.4, BLAST110 76-86) as a triangle; an open triangle at d = 0 marks the full-data model where the cell
+(all samples, cap) is the step-7 model itself (cap >= every sample's events; full_alias). x-range shared within the
+X_GROUPS groups (Imstat, Flowcyt, the LT datasets, the BLAST110 tubes), tick labels on every panel, no x-axis label
+(explained in the caption). In delta_sensitivity, 'all' is its own tick (powers of 2 too close to it unlabelled).
+minority_scatter colors the training samples by their position in X_GRID (the union of the sample grids).
 
 Order, names and colors of the datasets and methods: config.py, section Plotting.
 
@@ -64,12 +57,11 @@ Usage:
 
 Inputs: <in>/curves.csv, <in>/minimal.csv, <in>/sample_scores.csv, <in>/atoms.csv,
     <in>/train_class_counts/<dataset>.csv
-Outputs: <out>/scores_all_events.pdf, <out>/delta_all_events.pdf, <out>/scores_per_events.pdf,
-    <out>/delta_per_events.pdf, <out>/delta_sensitivity.pdf, <out>/minority_sensitivity.pdf,
-    <out>/minority_scatter.pdf
+Outputs: <out>/delta_main.pdf, <out>/delta_per_events.pdf, <out>/delta_sensitivity.pdf, <out>/minority_scatter.pdf
 """
 
 import argparse
+import csv
 import os
 
 import numpy as np
@@ -81,7 +73,7 @@ from matplotlib.offsetbox import AnchoredOffsetbox, HPacker, TextArea
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 from scipy.stats import spearmanr
 
-from config import (DATA_CURATED, RESULTS, FIGURES, PLOT_DATASETS, DATASET_NAMES, PLOT_METHODS, METHOD_NAMES,
+from config import (DATA_CURATED, DATA_SPLITS, RESULTS, FIGURES, PLOT_DATASETS, DATASET_NAMES, PLOT_METHODS, METHOD_NAMES,
                     METHOD_COLORS, PAGE_WIDTH, PAGE_HEIGHT, PLOT_RC, FONT_ANNOT, FONT_MIN, FONT_PANEL, DELTA)
 from training_data_requirements import N_EVENTS, N_SAMPLES
 from training_data_requirements_eval import DELTAS
@@ -95,18 +87,33 @@ IN_DIR = os.path.join(RESULTS, 'training_data_requirements_eval')
 OUT_DIR = os.path.join(FIGURES, 'training_data_requirements')
 
 PRIMARY_DELTA = DELTA  # Margin of the minimal cell in delta_per_events.pdf
-STABLE = False  # Minimal cell with the stability rule (primary still open, see the eval plan)
+STABLE = True  # Minimal cell with the stability rule (primary since 2026-12-04, user)
+MAIN_EVENTS = 300000 # 100000  # Events per training sample of delta_main.pdf (an N_EVENTS value or 'all')
+MAIN_YMIN = -0.2  # Lower end of the y-axis of delta_main.pdf (lower values are cut off); None: from the data
+MAIN_METHODS = ['rf', 'mlp']
+CUT_MS, CUT_MEW = 3.5, 0.9  # Cross at the end of a line cut off by the resource budget (delta_main.pdf)  # Methods in delta_main.pdf (drawn in the order of config.PLOT_METHODS)
+# Panel order of delta_main.pdf and delta_sensitivity.pdf (GRID_COLS per row; legend in the free panels of the last
+# row): differs from config.PLOT_DATASETS so that rows pair the datasets
+GRID_DATASETS = ['imstat', 'flowcyt', 'lt1', 'lt2', 'blast110_p1', 'blast110_p2', 'lt1b', 'lt2b', 'blast110_p3',
+                 'blast110_p4']
+GRID_COLS = 4
 # x positions of the curve figures (equally spaced): the union of the sample grids of all datasets
 X_GRID = sorted(set(v for g in N_SAMPLES.values() for v in g if v != 'all')) + ['all']
 X_TICK_LABELED = (1, 2, 4, 8, 16, 32, 'all')  # Tick labels; the other grid positions get an unlabelled tick
+X_TICKS = [1, 2, 4, 8, 16, 32, 64]  # Log2 axis of the training samples
+# x-axis groups: panels of one group share the x-range (up to its largest 'all'); the others are independent
+X_GROUPS = {'imstat': 'imstat', 'flowcyt': 'flowcyt', 'lt1': 'lt', 'lt2': 'lt', 'lt1b': 'lt', 'lt2b': 'lt',
+            'blast110_p1': 'blast110', 'blast110_p2': 'blast110', 'blast110_p3': 'blast110',
+            'blast110_p4': 'blast110'}
+X_PAD = 1.25  # x-range: X_PAD-fold margin left of 1 and right of the group's largest 'all' (log scale)
+ALL_MARKER, ALL_MS = '^', 2.6  # 'all' training samples (drawn at the mean number of training samples per fold)
 X_LABELS = [str(v) if v in X_TICK_LABELED else '' for v in X_GRID]
 EVENT_LABELS = {100: '100', 300: '300', 1000: '1k', 3000: '3k', 10000: '10k', 30000: '30k', 100000: '100k',
                 300000: '300k', 'all': 'all'}
 EVENT_CMAP = plt.get_cmap('magma')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (smallest) to [1] ('all')
 EVENT_CMAP_RANGE = (0.0, 0.8)
 D_YLIM = (-0.2, 0.05)  # y-range of delta_per_events.pdf
-SCORE_YMAX = 1.0  # Upper end of the score axes; the lower end is the smallest plotted value (rounded down to 0.05)
-SHOW_CI = True  # CI bands in the *_per_events.pdf figures (the *_all_events.pdf figures always have them)
+SHOW_CI = True  # CI bands in delta_per_events.pdf (delta_main.pdf always has them)
 MINIMAL_COLOR = '#CC3311'  # Ring of the minimal cell in delta_per_events.pdf
 FULL_LABEL_COLOR = '0.3'  # 'All data:' and the separators of the full-data scores in the Δ figures
 LW = 0.8
@@ -136,6 +143,61 @@ def x_pos(ns):
     return X_GRID.index(ns)
 
 
+def n_train_all(dataset, _cache={}):
+    """Mean number of training samples per outer fold (split CSV): the x position of 'all'."""
+    if dataset not in _cache:
+        with open(os.path.join(DATA_SPLITS, dataset + '.csv')) as f:
+            rows = list(csv.DictReader(f))
+        cols = [c for c in rows[0] if c.startswith('split_')]
+        _cache[dataset] = np.mean([sum(r[c] == 'train' for r in rows) for c in cols])
+    return _cache[dataset]
+
+
+def x_val(ns, dataset):
+    return n_train_all(dataset) if ns == 'all' else float(ns)
+
+
+def full_alias(rows, dataset):
+    """
+    The step-7 alias of one curve (rows: all pooled rows of one method x dataset x events cap, incl. ineligible
+    ones): if the curve has no 'all' training samples cell, (all samples, cap) has the training data of the full-data
+    model (cap >= every sample's events; dropped by the manifest), so its d is 0 by construction. Returns None or
+    (x of 'all', connect): connect = the curve's largest cell is eligible (the line runs on to the alias point).
+    """
+    if rows.empty or (rows['n_samples'] == 'all').any():
+        return None
+    last = max(rows['n_samples'])
+    connect = bool(rows.loc[rows['n_samples'] == last, 'eligible'].astype(bool).all())
+    return n_train_all(dataset), connect
+
+
+def draw_curve(ax, g, col, color, cut=None, ms=MS, alias=None):
+    """
+    Line through g (sorted by x) with a dot per cell, a triangle at 'all' training samples and a cross at the cut
+    (budget_cut) instead of a dot; markers drawn right after the line, so the plot order holds. alias (full_alias):
+    open triangle at (x, 0) = the full-data model, joined to the line if connect.
+    """
+    if alias is not None and alias[1] and len(g):
+        ax.plot([g['x'].iloc[-1], alias[0]], [g[col].iloc[-1], 0.0], color=color, lw=LW)
+    ax.plot(g['x'], g[col], color=color, lw=LW)
+    is_all = (g['n_samples'] == 'all').to_numpy()
+    dot = ~is_all & (g['x'] != cut).to_numpy()
+    ax.plot(g['x'][dot], g[col][dot], ls='', marker='o', ms=ms, color=color)
+    ax.plot(g['x'][is_all], g[col][is_all], ls='', marker=ALL_MARKER, ms=ALL_MS, color=color)
+    if cut is not None:
+        ax.plot(cut, g.loc[g['x'] == cut, col].iloc[0], ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, color=color)
+    if alias is not None:
+        ax.plot(alias[0], 0.0, ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mec=color, mew=0.7)
+
+
+def sci_label(v):
+    """Scientific notation (mathtext): 300000 -> 3 × 10^5, 10000 -> 10^4."""
+    e = int(np.floor(np.log10(v)))
+    m = v / 10.0 ** e
+    m = '{:g}'.format(m)
+    return '$10^{{{}}}$'.format(e) if m == '1' else '${} \\times 10^{{{}}}$'.format(m, e)
+
+
 def event_color(ne):
     lo, hi = EVENT_CMAP_RANGE
     return EVENT_CMAP(lo + (hi - lo) * N_EVENTS.index(ne) / (len(N_EVENTS) - 1.0))
@@ -155,7 +217,7 @@ def datasets_methods(curves):
 def pooled(curves):
     """Eligible cells of the scope 'pooled', sorted by n_samples."""
     c = curves[(curves['scope'] == 'pooled') & curves['eligible'].astype(bool)].copy()
-    c['x'] = c['n_samples'].map(x_pos)
+    c['x'] = [x_val(ns, d) for ns, d in zip(c['n_samples'], c['dataset'])]
     return c.sort_values('x')
 
 
@@ -165,24 +227,29 @@ def full_data_scores(samples):
     return b.groupby(['method', 'dataset'])['baseline'].agg(['mean', 'count'])
 
 
-def setup_x(ax, labels=True):
-    ax.set_xticks(range(len(X_GRID)))
-    ax.set_xticklabels(X_LABELS if labels else [])
-    ax.set_xlim(-0.4, len(X_GRID) - 0.6)
+def x_group_max(dataset):
+    """Largest 'all' (mean training samples per fold) of the dataset's x group."""
+    return max(n_train_all(d) for d, g in X_GROUPS.items() if g == X_GROUPS[dataset])
+
+
+def setup_x(ax, dataset, labels=True):
+    """log2 x-axis, range shared within the dataset's X_GROUPS group; ticks = powers of 2 inside the range."""
+    hi = x_group_max(dataset) * X_PAD
+    ticks = [t for t in X_TICKS if t < hi]
+    ax.set_xscale('log', base=2)
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([str(t) for t in ticks] if labels else [])
+    ax.xaxis.set_minor_locator(FixedLocator([]))
+    ax.set_xlim(1 / X_PAD, hi)
     ax.grid(axis='y', lw=0.3, color=GRID_COLOR)
     ax.set_axisbelow(True)
-
-
-def common_score_ylim(values):
-    lo = np.nanmin(values)
-    return (np.floor(lo * 20) / 20.0, SCORE_YMAX)
 
 
 def annotate_full(ax, items, corner=False):
     """
     Full-data scores in a Δ panel (3 decimals): items = [(score, color)], one per method. Default: the numbers only,
-    above the y = 0 line at the left end; corner=True: 'All data: x | y | ...' in the top left corner, each number in
-    its color.
+    above the y = 0 line at the left end; corner=True: 'All data: x | y | ...' in the bottom right corner, each number
+    in its color.
     """
     stroke = [pe.withStroke(linewidth=1.5, foreground='white')]
     if not corner:  # One line of text at the 0 line (one color: the first item's)
@@ -195,37 +262,45 @@ def annotate_full(ax, items, corner=False):
         if k:
             parts.append(TextArea('|', textprops=dict(fontsize=FONT_MIN, color=FULL_LABEL_COLOR)))
         parts.append(TextArea('{:.3f}'.format(v), textprops=dict(fontsize=FONT_MIN, color=color, path_effects=stroke)))
-    box = AnchoredOffsetbox(loc='upper left', child=HPacker(children=parts, pad=0, sep=2), pad=0.1, borderpad=0.4,
+    box = AnchoredOffsetbox(loc='lower right', child=HPacker(children=parts, pad=0, sep=2), pad=0.1, borderpad=0.4,
                             frameon=False)
     box.set_zorder(5)
     ax.add_artist(box)
 
 
-def event_lines(ax, c, col, lo=None, hi=None):
-    """One line per events cap of a method x dataset (c: pooled rows); optional CI band from columns lo / hi."""
+def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None):
+    """
+    One line per events cap of a method x dataset (c: pooled eligible rows; rows: all pooled rows, for the step-7
+    alias); optional CI band from columns lo / hi.
+    """
     for ne in N_EVENTS:
         g = c[c['n_events'] == ne]
         if g.empty:
             continue
         color = event_color(ne)
-        ax.plot(g['x'], g[col], color=color, lw=LW, marker='o', ms=MS)
+        alias = full_alias(rows[rows['n_events'] == ne], dataset) if rows is not None else None
+        draw_curve(ax, g, col, color, alias=alias)
         if SHOW_CI and lo is not None:
             ax.fill_between(g['x'], g[lo], g[hi], color=color, alpha=0.15, lw=0)
 
 
 def event_legend(fig, extra):
-    handles = [Line2D([], [], color=event_color(ne), lw=LW, marker='o', ms=MS, label=EVENT_LABELS[ne])
+    handles = [Line2D([], [], color=event_color(ne), lw=LW, marker='o', ms=MS, label='all' if ne == 'all' else sci_label(ne))
                for ne in N_EVENTS] + extra
-    fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False,
+    # Two rows: the events caps, then the other entries (pads to len(N_EVENTS) columns; legend fills column-wise)
+    n = len(N_EVENTS)
+    extra = handles[n:] + [Line2D([], [], ls='', label='')] * (n - len(handles[n:]))
+    handles = [h for pair in zip(handles[:n], extra) for h in pair]
+    fig.legend(handles=handles, loc='outside lower center', ncol=n, frameon=False,
                title='Events per training sample', columnspacing=1.0, handlelength=1.5)
 
 
-def row_col_labels(axes, datasets, methods, ylabel):
+def row_col_labels(axes, datasets, methods, ylabel, xlabel=True):
     for j, m in enumerate(methods):
         axes[0, j].set_title(METHOD_NAMES[m])
     for i, d in enumerate(datasets):
         axes[i, 0].set_ylabel('{}\n{}'.format(DATASET_NAMES[d], ylabel(d)))
-    for j in range(len(methods)):
+    for j in range(len(methods)) if xlabel else ():
         axes[-1, j].set_xlabel('Training samples')
 
 
@@ -233,91 +308,115 @@ def row_col_labels(axes, datasets, methods, ylabel):
 # Figures
 # ---------------------------------------------------------------------------------------------------------------
 
-def plot_all_events(curves, samples, path, delta=False):
-    """
-    Main figure (all events per sample), one panel per dataset, one line per method: the mean score with the full-data
-    score as a dashed line (delta=False), or the mean paired difference d to the full-data model with 0 and -delta
-    (delta=True).
-    """
-    c = pooled(curves)
-    c = c[c['n_events'] == 'all']
-    full = full_data_scores(samples)
-    datasets, methods = datasets_methods(curves)
-    col, lo, hi = ('mean_d', 'ci_low', 'ci_high') if delta else ('mean_score', 'score_ci_low', 'score_ci_high')
-    n_cols = 3
-    n_rows = int(np.ceil((len(datasets) + 1) / float(n_cols)))  # + 1 slot for the legend
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(PAGE_WIDTH, 0.18 * PAGE_HEIGHT * n_rows), sharex=True,
-                             sharey=True, constrained_layout=True)
-    axes = axes.ravel()
-    if delta:  # One range for all panels, at least down to -2 delta
-        ylim = (min(np.floor(np.nanmin(c[lo]) * 50) / 50.0, -2 * PRIMARY_DELTA),
-                max(np.ceil(np.nanmax(c[hi]) * 50) / 50.0, PRIMARY_DELTA))
+def panel_grid(curves, row_height, sharex=True, **kwargs):
+    """Datasets in GRID_DATASETS order (those present), and a figure with GRID_COLS panels per row."""
+    present = set(curves['dataset'])
+    datasets = [d for d in GRID_DATASETS if d in present]
+    n_rows = int(np.ceil(len(datasets) / float(GRID_COLS)))
+    fig, axes = plt.subplots(n_rows, GRID_COLS, figsize=(PAGE_WIDTH, row_height * n_rows), sharex=sharex,
+                             constrained_layout=True, squeeze=False, **kwargs)
+    return datasets, fig, axes
+
+
+def grid_legend(fig, axes, n_used, handles, title=None):
+    """Removes the unused panels; legend in one axis spanning the free panels of the last row (else below)."""
+    n_rows, n_cols = axes.shape
+    n_free = n_rows * n_cols - n_used
+    for ax in axes.ravel()[n_used:]:
+        ax.remove()
+    if n_free:
+        lax = fig.add_subplot(axes[0, 0].get_gridspec()[n_rows - 1, n_cols - n_free:])
+        lax.axis('off')
+        lax.legend(handles=handles, loc='center', frameon=False, title=title)
     else:
-        ylim = common_score_ylim(np.concatenate([c[lo].to_numpy(), full['mean'].to_numpy()]))
+        fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False, title=title)
+
+
+def curves_at_events(curves, n_events):
+    """
+    Curve rows (all scopes) at one events cap. A cell the manifest dropped in every lane (the cap is at least the
+    largest selected training sample, so the training data equal those of (n_samples, 'all')) is taken from the
+    (n_samples, 'all') row, e.g. the whole curve for datasets whose samples all have fewer events than the cap.
+    """
+    keys = ['scope', 'method', 'dataset', 'n_samples']
+    at = curves[curves['n_events'] == n_events]
+    alt = curves[curves['n_events'] == 'all']
+    have = set(map(tuple, at[keys].to_numpy()))
+    fill = alt[[k not in have for k in map(tuple, alt[keys].to_numpy())]]
+    return pd.concat([at, fill], ignore_index=True)
+
+
+def budget_cut(cur, atoms, method, dataset):
+    """
+    x position of the last eligible cell of one curve (pooled rows at one events cap, incl. ineligible ones) if the
+    curve is cut off by the resource budget there, else None: some larger cell is not eligible and one of its atoms
+    exceeded the budget (timeout, OOM, skipped by a cutoff, or not in budget post hoc).
+    """
+    g = cur[(cur['method'] == method) & (cur['dataset'] == dataset)].copy()
+    g['x'] = [x_val(ns, dataset) for ns in g['n_samples']]
+    ok = g[g['eligible'].astype(bool)]
+    if ok.empty:
+        return None
+    last = ok['x'].max()
+    beyond = g[(g['x'] > last) & ~g['eligible'].astype(bool)]
+    if beyond.empty:
+        return None
+    a = atoms[(atoms['method'] == method) & (atoms['dataset'] == dataset)]
+    cells = set(zip(beyond['n_samples'], beyond['n_events']))
+    a = a[[k in cells for k in zip(a['n_samples'], a['n_events'])]]
+    over = a['status'].isin(['timeout', 'oom', 'skipped']) | ~a['in_budget'].astype(bool)
+    return last if over.any() else None
+
+
+def plot_delta_main(curves, samples, atoms, path, n_events, methods):
+    """
+    Main figure (n_events events per sample for all methods), one panel per dataset (GRID_DATASETS order), one line
+    per method of `methods`: the mean paired difference d to the full-data model with its CI, lines at 0 and -delta,
+    the full-data scores in the bottom right corner. A line cut off by the resource budget (budget_cut) ends with a
+    cross instead of a dot.
+    """
+    cur = curves_at_events(curves, n_events)
+    cur = cur[cur['scope'] == 'pooled']
+    c = pooled(cur)
+    methods = [m for m in PLOT_METHODS if m in methods and m in set(curves['method'])]
+    c = c[c['method'].isin(methods)]
+    full = full_data_scores(samples)
+    col, lo, hi = 'mean_d', 'ci_low', 'ci_high'
+    datasets, fig, axes = panel_grid(curves, 0.18 * PAGE_HEIGHT, sharex=False, sharey=True)
+    n_cols = GRID_COLS
+    axes2d, axes = axes, axes.ravel()
+    # One range for all panels: from MAIN_YMIN (lower values are cut off; None: the lowest CI bound, at least -2
+    # delta) up to the highest CI bound (at least delta)
+    ymin = MAIN_YMIN if MAIN_YMIN is not None else min(np.floor(np.nanmin(c[lo]) * 50) / 50.0, -2 * PRIMARY_DELTA)
+    ylim = (ymin, max(np.ceil(np.nanmax(c[hi]) * 50) / 50.0, PRIMARY_DELTA))
     for k, d in enumerate(datasets):
         ax = axes[k]
-        if delta:
-            ax.axhline(0, color='0.3', lw=0.5)
-            ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
+        ax.axhline(0, color='0.3', lw=0.5)
+        ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
         for m in methods:
             g = c[(c['dataset'] == d) & (c['method'] == m)]
             color = METHOD_COLORS[m]
-            ax.plot(g['x'], g[col], color=color, lw=LW, marker='o', ms=MS)
+            cut = budget_cut(cur, atoms, m, d)
+            alias = full_alias(cur[(cur['dataset'] == d) & (cur['method'] == m)], d)
+            draw_curve(ax, g, col, color, cut, alias=alias)
             ax.fill_between(g['x'], g[lo], g[hi], color=color, alpha=0.2, lw=0)
-            if not delta and (m, d) in full.index:
-                ax.axhline(full.loc[(m, d), 'mean'], color=color, lw=LW, ls='--')
-        if delta:
-            annotate_full(ax, [(full.loc[(m, d), 'mean'], METHOD_COLORS[m]) for m in methods if (m, d) in full.index],
-                          corner=True)
-        setup_x(ax)
+        annotate_full(ax, [(full.loc[(m, d), 'mean'], METHOD_COLORS[m]) for m in methods if (m, d) in full.index],
+                      corner=True)
+        setup_x(ax, d)  # x tick labels on every panel, no x-axis label
         ax.set_ylim(*ylim)
         ax.set_title(DATASET_NAMES[d])
-        ax.set_ylabel(('Δ ' if delta else '') + score_label(d))
+        ax.set_ylabel('Δ ' + score_label(d))
         ax.text(-0.02, 1.02, chr(ord('A') + k), transform=ax.transAxes, fontsize=FONT_PANEL, fontweight='bold',
                 ha='right', va='bottom')
-        if k >= len(datasets) - n_cols:
-            ax.set_xlabel('Training samples')
-            ax.xaxis.set_tick_params(labelbottom=True)
-    for ax in axes[len(datasets):]:
-        ax.axis('off')
     handles = [Line2D([], [], color=METHOD_COLORS[m], lw=LW, marker='o', ms=MS, label=METHOD_NAMES[m])
                for m in methods]
-    if delta:
-        handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA))]
-        title = 'All events per training sample\nΔ = score − full-data score\n(band: 95 % CI)'
-    else:
-        handles += [Line2D([], [], color='0.3', lw=LW, ls='--', label='All training data')]
-        title = 'All events per training sample\n(band: 95 % CI)'
-    axes[len(datasets)].legend(handles=handles, loc='center', frameon=False, title=title)
-    fig.savefig(path)
-    plt.close(fig)
-
-
-def plot_scores_per_events(curves, samples, path):
-    """Supplementary: mean score per events cap, one row per dataset, one column per method."""
-    c = pooled(curves)
-    # CI of the full-data score: base_ci of a cell with every test sample (all samples have a defined d)
-    full_t = curves[(curves['scope'] == 'pooled') & (curves['n_test'] == curves['n_test_total'])].drop_duplicates(
-        ['method', 'dataset'])
-    full = full_data_scores(samples)
-    datasets, methods = datasets_methods(curves)
-    fig, axes = plt.subplots(len(datasets), len(methods), figsize=(PAGE_WIDTH, PAGE_HEIGHT), sharex=True,
-                             sharey=True, constrained_layout=True, squeeze=False)
-    ylim = common_score_ylim(np.concatenate([c['mean_score'].to_numpy(), full['mean'].to_numpy()]))
-    for i, d in enumerate(datasets):
-        for j, m in enumerate(methods):
-            ax = axes[i, j]
-            g = c[(c['dataset'] == d) & (c['method'] == m)]
-            event_lines(ax, g, 'mean_score', 'score_ci_low', 'score_ci_high')
-            if (m, d) in full.index:
-                ax.axhline(full.loc[(m, d), 'mean'], color='0.3', lw=LW, ls='--')
-                b = full_t[(full_t['dataset'] == d) & (full_t['method'] == m)]
-                if len(b):
-                    ax.axhspan(b['base_ci_low'].iloc[0], b['base_ci_high'].iloc[0], color='0.5', alpha=0.15, lw=0)
-            setup_x(ax, labels=i == len(datasets) - 1)
-            ax.set_ylim(*ylim)
-    row_col_labels(axes, datasets, methods, score_label)
-    event_legend(fig, [Line2D([], [], color='0.3', lw=LW, ls='--', label='all training data')])
+    handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
+                Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, label='all training samples'),
+                Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
+                       label='all data'),
+                Line2D([], [], color='0.3', ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, label='budget limit')]
+    title = '{} events per training sample'.format('All' if n_events == 'all' else sci_label(n_events))
+    grid_legend(fig, axes2d, len(datasets), handles, title)
     fig.savefig(path)
     plt.close(fig)
 
@@ -330,7 +429,7 @@ def plot_delta_per_events(curves, minimal, samples, path):
     mn = minimal[(minimal['scope'] == 'pooled') & (minimal['criterion'] == 'noninf')
                  & np.isclose(minimal['delta'], PRIMARY_DELTA) & (minimal['order'] == 'greedy')
                  & (minimal['stable'].astype(bool) == STABLE) & minimal['found'].astype(bool)]
-    fig, axes = plt.subplots(len(datasets), len(methods), figsize=(PAGE_WIDTH, PAGE_HEIGHT), sharex=True,
+    fig, axes = plt.subplots(len(datasets), len(methods), figsize=(PAGE_WIDTH, PAGE_HEIGHT), sharex=False,
                              sharey=True, constrained_layout=True, squeeze=False)
     for i, d in enumerate(datasets):
         for j, m in enumerate(methods):
@@ -338,18 +437,22 @@ def plot_delta_per_events(curves, minimal, samples, path):
             ax.axhline(0, color='0.3', lw=0.5)
             ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
             g = c[(c['dataset'] == d) & (c['method'] == m)]
-            event_lines(ax, g, 'mean_d', 'ci_low', 'ci_high')
+            rows = curves[(curves['scope'] == 'pooled') & (curves['dataset'] == d) & (curves['method'] == m)]
+            event_lines(ax, g, 'mean_d', 'ci_low', 'ci_high', rows=rows, dataset=d)
             r = mn[(mn['dataset'] == d) & (mn['method'] == m)]
             if len(r):
                 r = r.iloc[0]
-                ax.plot(x_pos(r['n_samples']), r['mean_d'], 'o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
+                ax.plot(x_val(r['n_samples'], d), r['mean_d'], 'o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
                         zorder=4)
             if (m, d) in full.index:
                 annotate_full(ax, [(full.loc[(m, d), 'mean'], '0.2')])
-            setup_x(ax, labels=i == len(datasets) - 1)
+            setup_x(ax, d)  # x tick labels on every panel, no x-axis label
             ax.set_ylim(*D_YLIM)
-    row_col_labels(axes, datasets, methods, lambda d: 'Δ ' + score_label(d))
-    event_legend(fig, [Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
+    row_col_labels(axes, datasets, methods, lambda d: 'Δ ' + score_label(d), xlabel=False)
+    event_legend(fig, [Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, label='all samples'),
+                       Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
+                              label='all data'),
+                       Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
                        Line2D([], [], ls='', marker='o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
                               label='minimal')])
     fig.savefig(path)
@@ -376,85 +479,49 @@ def minority_counts(in_dir, dataset):
     return dict(zip(g.index, g.to_numpy().min(axis=1)))
 
 
-def cell_minority(mc, ns, ne):
+def plot_sensitivity(curves, minimal, path):
     """
-    Minority counts of a cell over its lanes (split x trial), (median, min, max). A cell missing in a lane is resolved
-    as in the eval (training_data_requirements_eval.lane_table): (n_samples, 'all'), then ('all', n_events); a lane
-    resolved to the step-7 model ('all', 'all') has no class counts and is left out.
+    Training samples of the greedy minimal cell over delta, one panel per dataset (GRID_DATASETS order), one step line
+    per method.
     """
-    lanes = sorted(set(k[:2] for k in mc))
-    v = []
-    for lane in lanes:
-        for key in [(ns, ne), (ns, 'all'), ('all', ne)]:
-            if lane + key in mc:
-                v.append(mc[lane + key])
-                break
-    return (np.median(v), np.min(v), np.max(v)) if v else (np.nan, np.nan, np.nan)
-
-
-def plot_sensitivity(curves, minimal, path, right='events', in_dir=None):
-    """
-    Minimal training configuration over delta, two panels per dataset: left the training samples of the greedy minimal
-    cell; right (right='events') the total training events of the joint minimal cell, or (right='minority') the
-    minority count of the greedy minimal cell (median over the lanes, band min-max; symlog axis, so 0 is shown).
-    """
-    datasets, methods = datasets_methods(curves)
+    methods = datasets_methods(curves)[1]
     mn = minimal[(minimal['scope'] == 'pooled') & (minimal['criterion'] == 'noninf')
-                 & (minimal['stable'].astype(bool) == STABLE)]
-    n_cols = 4  # 2 datasets per row
-    n_rows = int(np.ceil(len(datasets) / 2.0))
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(PAGE_WIDTH, 0.16 * PAGE_HEIGHT * n_rows), sharex=True,
-                             constrained_layout=True, squeeze=False)
+                 & (minimal['order'] == 'greedy') & (minimal['stable'].astype(bool) == STABLE)]
+    datasets, fig, axes = panel_grid(curves, 0.16 * PAGE_HEIGHT)
+    n_cols = GRID_COLS
     for k, d in enumerate(datasets):
-        ax_s, ax_r = axes[k // 2, 2 * (k % 2)], axes[k // 2, 2 * (k % 2) + 1]
-        mc = minority_counts(in_dir, d) if right == 'minority' else None
+        ax = axes[k // n_cols, k % n_cols]
         for m in methods:
             color = METHOD_COLORS[m]
-            g = mn[(mn['dataset'] == d) & (mn['method'] == m) & (mn['order'] == 'greedy')].sort_values('delta')
+            g = mn[(mn['dataset'] == d) & (mn['method'] == m)].sort_values('delta')
             if not len(g):  # No results of this method on this dataset
                 continue
             found = g['found'].astype(bool).to_numpy()
-            y = [x_pos(v) if f else np.nan for v, f in zip(g['n_samples'], found)]
-            ax_s.step(g['delta'], y, where='post', color=color, lw=LW)
-            if right == 'minority':
-                q = np.array([cell_minority(mc, ns, ne) if f else (np.nan,) * 3
-                              for ns, ne, f in zip(g['n_samples'], g['n_events'], found)])
-                ax_r.step(g['delta'], q[:, 0], where='post', color=color, lw=LW)
-                ax_r.fill_between(g['delta'], q[:, 1], q[:, 2], step='post', color=color, alpha=0.15, lw=0)
-            else:
-                g = mn[(mn['dataset'] == d) & (mn['method'] == m) & (mn['order'] == 'joint')].sort_values('delta')
-                ax_r.step(g['delta'], g['n_train_events_mean'].where(g['found'].astype(bool)), where='post',
-                          color=color, lw=LW)
-        ax_s.set_yticks(range(len(X_GRID)))
-        ax_s.set_yticklabels(X_LABELS)
-        ax_s.set_ylim(-0.5, len(X_GRID) - 0.5)
-        if right == 'minority':
-            ax_r.set_yscale('symlog', linthresh=1)
-            ax_r.set_ylim(bottom=0)
-            ax_r.yaxis.set_major_formatter(FuncFormatter(count_label))
-        else:
-            ax_r.set_yscale('log')
-        if k % 2 == 0:  # Left dataset of a row: y labels (the right dataset has the same axes)
-            ax_s.set_ylabel('Training samples\n(greedy)')
-            ax_r.set_ylabel('Minority count\n(greedy)' if right == 'minority' else 'Total training events\n(joint)')
-        ax_s.set_title(DATASET_NAMES[d], loc='left')
-        for ax in (ax_s, ax_r):
-            ax.set_xscale('log')
-            ax.xaxis.set_minor_formatter(NullFormatter())
-            ax.set_xticks([0.001, 0.01, 0.1])
-            ax.set_xticklabels(['0.001', '0.01', '0.1'])
-            ax.axvline(PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
-            ax.grid(axis='y', lw=0.3, color=GRID_COLOR)
-            ax.set_axisbelow(True)
-        if k // 2 == n_rows - 1:
-            ax_s.set_xlabel('Margin δ')
-            ax_r.set_xlabel('Margin δ')
-    for k in range(len(datasets), 2 * n_rows):
-        axes[k // 2, 2 * (k % 2)].axis('off')
-        axes[k // 2, 2 * (k % 2) + 1].axis('off')
+            y = [x_val(v, d) if f else np.nan for v, f in zip(g['n_samples'], found)]
+            ax.step(g['delta'], y, where='post', color=color, lw=LW)
+        n_all = n_train_all(d)  # log2 axis; 'all' as its own tick (powers of 2 too close to it unlabelled)
+        ticks = [t for t in X_TICKS if t * 1.4 < n_all]
+        ax.set_yscale('log', base=2)
+        ax.set_yticks(ticks + [n_all])
+        ax.set_yticklabels([str(t) for t in ticks] + ['all'])
+        ax.yaxis.set_minor_locator(FixedLocator([]))
+        ax.set_ylim(0.8, n_all * 1.25)
+        if k % n_cols == 0:  # First dataset of a row: y label (the others have the same axes)
+            ax.set_ylabel('Training samples\n(greedy)')
+        ax.set_title(DATASET_NAMES[d], loc='left')
+        ax.set_xscale('log')
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.set_xticks([0.001, 0.01, 0.1])
+        ax.set_xticklabels(['0.001', '0.01', '0.1'])
+        ax.axvline(PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
+        ax.grid(axis='y', lw=0.3, color=GRID_COLOR)
+        ax.set_axisbelow(True)
+        if k + n_cols >= len(datasets):  # Lowest panel of its column: x label and tick labels
+            ax.set_xlabel('Margin δ')
+            ax.xaxis.set_tick_params(labelbottom=True)
     handles = [Line2D([], [], color=METHOD_COLORS[m], lw=LW, label=METHOD_NAMES[m]) for m in methods]
     handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='δ = {}'.format(PRIMARY_DELTA))]
-    fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False)
+    grid_legend(fig, axes, len(datasets), handles)
     fig.savefig(path)
     plt.close(fig)
 
@@ -548,13 +615,11 @@ def main(in_dir, out_dir):
     curves = read_table(os.path.join(in_dir, 'curves.csv'))
     minimal = read_table(os.path.join(in_dir, 'minimal.csv'))
     samples = read_table(os.path.join(in_dir, 'sample_scores.csv'))
+    atoms = read_table(os.path.join(in_dir, 'atoms.csv'))
     figures = [
-        ('scores_all_events.pdf', lambda p: plot_all_events(curves, samples, p)),
-        ('delta_all_events.pdf', lambda p: plot_all_events(curves, samples, p, delta=True)),
-        ('scores_per_events.pdf', lambda p: plot_scores_per_events(curves, samples, p)),
+        ('delta_main.pdf', lambda p: plot_delta_main(curves, samples, atoms, p, MAIN_EVENTS, MAIN_METHODS)),
         ('delta_per_events.pdf', lambda p: plot_delta_per_events(curves, minimal, samples, p)),
         ('delta_sensitivity.pdf', lambda p: plot_sensitivity(curves, minimal, p)),
-        ('minority_sensitivity.pdf', lambda p: plot_sensitivity(curves, minimal, p, right='minority', in_dir=in_dir)),
         ('minority_scatter.pdf', lambda p: plot_minority_scatter(curves, samples, in_dir, p)),
     ]
     for name, plot in figures:
