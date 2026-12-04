@@ -65,4 +65,4 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
 - **Part C, `arm_summary.csv`:** per runner × dataset × metric: default score, best arm by mean Δ (optimistic: selected
   on the same data), worst arm, counts of the decisions.
 - Considered: arm vs default + factor effects (scaling within transformation, transformation within scaling), arm vs
-  best arm; test-sample bootstrap as step 7 (too narrow with several samples per patient).
+  best arm; test-sample bootstrap (too narrow with several samples per patient).
