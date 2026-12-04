@@ -50,4 +50,19 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
 - Final grid values (TODO in the script); `STABLE` after the step-8 eval.
 - Pilot (`pilot <array>`: first split, default transformation per runner × dataset) to check task times before the
   full run.
-- Eval: aggregation (paired Δ to the default arm per test sample, as step 7 / 8) to be decided.
+
+## Eval (`preprocessing_ablation_eval.py`, decided 2026-12-04 with the user)
+- **Part A:** the tables of `benchmark_eval.py` via `benchmark_eval.main(..., pairwise=False)` (method = variant
+  `<runner>__<pp_id>`; arm columns passed through to `atoms.csv`; `cap_hit` by `runner`). `pairwise_deltas.csv` is
+  skipped (~190 variants per dataset, ~18k pairs).
+- **Part B, `arm_deltas.csv`:** every arm vs the default arm (`is_default`) per runner × dataset × metric (F1 /
+  precision / recall; macro, binary = label 1). Paired Δ per test sample (seed means, samples predicted by both arms);
+  95 % percentile CI from a **cluster bootstrap over patients** (donors for Imstat; as the step-8 eval), 10,000
+  resamples, one resample matrix per dataset shared by all runners, arms and metrics; decisions superior /
+  non-inferior / equivalent / inferior (CI entirely below −δ) at `config.DELTA` with one-sided bootstrap p-values;
+  **no multiplicity correction** (44–47 arms per runner × dataset; Holm from the stored p-values if significance is
+  claimed). Incomplete arms (failed / missing atoms) use the available pairs; `complete` flags them.
+- **Part C, `arm_summary.csv`:** per runner × dataset × metric: default score, best arm by mean Δ (optimistic: selected
+  on the same data), worst arm, counts of the decisions.
+- Considered: arm vs default + factor effects (scaling within transformation, transformation within scaling), arm vs
+  best arm; test-sample bootstrap as step 7 (too narrow with several samples per patient).

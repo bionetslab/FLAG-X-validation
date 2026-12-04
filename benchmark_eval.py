@@ -28,7 +28,9 @@ Failure type of an atom (validation.eval_helpers.failure_type), columns failure 
 
 Outputs (<out> = results/benchmark_eval by default):
     atoms.csv   fit table, one row per manifest atom: atom_id, method, dataset, split, seed, config_id, param_source,
-                train_downsampling, [runner, n_samples, n_events, cell_source: only for benchmark_local.py manifests],
+                train_downsampling, [runner, n_samples, n_events, cell_source: only for benchmark_local.py and
+                preprocessing_ablation.py manifests; pp_id, trafo_id, trafo, trafo_param, scaling, is_default: only
+                for preprocessing_ablation.py manifests],
                 atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
                 n_train_samples, n_train_events, fit_s, fit_peak_mb, fit_peak_increase_mb, fit_gpu_peak_mb, host,
                 gpu, n_threads, cap_hit, fit_info_<key> (scalar fit_info entries)
@@ -125,8 +127,10 @@ OVERWRITE = False
 
 ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_downsampling']
 # Optional manifest columns passed through to atoms.csv (after param_source) if the manifest has them
-# (benchmark_local.py: runner and minimal cell); the step-7 manifests have none of them
-CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source']
+# (benchmark_local.py: runner and minimal cell; preprocessing_ablation.py: also the preprocessing arm); the step-7
+# manifests have none of them
+CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source', 'pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling',
+             'is_default']
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -226,7 +230,8 @@ def atom_table(manifest, in_dir):
                 'host': meta.get('host'),
                 'gpu': ';'.join(meta.get('gpus') or []),
                 'n_threads': d.get('n_threads'),
-                'cap_hit': cap_hit(r['method'], d['params'], d.get('fit_info')),
+                # The runner's name where the method is a variant (benchmark_local, preprocessing_ablation)
+                'cap_hit': cap_hit(r.get('runner', r['method']), d['params'], d.get('fit_info')),
             })
             for k, v in (d.get('fit_info') or {}).items():  # Scalars only
                 if not isinstance(v, (list, dict)):
@@ -584,7 +589,9 @@ def resource_table(atoms, scores):
 # Main
 # ---------------------------------------------------------------------------------------------------------------
 
-def main(in_dir, out_dir):
+def main(in_dir, out_dir, pairwise=True):
+    """All parts; pairwise=False skips Part 7 (pairwise_deltas.csv; preprocessing_ablation_eval.py: too many
+    variants for all pairs)."""
     os.makedirs(os.path.join(out_dir, 'scores'), exist_ok=True)
     os.makedirs(os.path.join(out_dir, 'populations'), exist_ok=True)
     manifest = load_manifest(in_dir)
@@ -648,7 +655,9 @@ def main(in_dir, out_dir):
 
     # --- Part 7: paired differences between methods
     p_pair = os.path.join(out_dir, 'pairwise_deltas.csv')
-    if not done(p_pair):
+    if not pairwise:
+        p_pair = 'skipped'
+    elif not done(p_pair):
         write_csv(pd.concat([pairwise_table(d, pd.read_csv(os.path.join(out_dir, 'scores', d + '.csv')))
                              for d in datasets], ignore_index=True), p_pair)
     print('pairwise deltas:', p_pair)

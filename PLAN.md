@@ -112,7 +112,8 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
 - class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without),
 - preprocessing ablation (D3): `preprocessing_ablation.py` (implemented 2026-12-03, `DONE.md`; plan `working_notes/preprocessing_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell, grid transformation (log10 channel-wise where available; log10 uniform cut-offs and arcsinh cofactors 50, 100, 150, 200, 300, 500, 1000; none) × scaling (none, zscore, minmax), all arms incl. the default; mirrors step 7 (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, test samples in full, counts only); fresh training draw (seed key `preproc_ablation`), identical for all arms; SLURM arrays as step 8 (`slurm_scripts/ppa_<array>.sh`), one task = runner × dataset × split × transformation (9 atoms); 27,900 atoms in 3,100 tasks.
   - [ ] TODOs in the script: grid values (`LOG10_UNIFORM_CUTOFFS`, `ARCSINH_COFACTORS`), `STABLE` (after the step-8 eval).
-  - [ ] Run (after the step-8 eval; pilot first); eval (later; `benchmark_eval.py` runs unchanged on the atoms).
+  - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
+  - [ ] Run (after the step-8 eval; pilot first); figure script.
 
 ---
 
