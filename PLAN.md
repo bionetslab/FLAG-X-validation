@@ -110,7 +110,9 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - [ ] Final figure formatting (y-range / cap, switches), Holm check of the CIs if significance is claimed, confirm with the gating operator whether the re-gating was model-guided and whether donor 23's original gate differed; text for the reply (R1.3, R3.3, R4.8).
 - probabilistic predictions / abstention behaviour,
 - class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without),
-- preprocessing ablation (decided, see D3): rerun a subset (e.g. a few methods × datasets) with the alternative transformations (uniform cut-off 100, R4.m1; arcsinh) and normalizations, on the reduced/minimal training sets from the training data requirements experiment.
+- preprocessing ablation (D3): `preprocessing_ablation.py` (implemented 2026-12-03, `DONE.md`; plan `working_notes/preprocessing_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell, grid transformation (log10 channel-wise where available; log10 uniform cut-offs and arcsinh cofactors 50, 100, 150, 200, 300, 500, 1000; none) × scaling (none, zscore, minmax), all arms incl. the default; mirrors step 7 (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, test samples in full, counts only); fresh training draw (seed key `preproc_ablation`), identical for all arms; SLURM arrays as step 8 (`slurm_scripts/ppa_<array>.sh`), one task = runner × dataset × split × transformation (9 atoms); 27,900 atoms in 3,100 tasks.
+  - [ ] TODOs in the script: grid values (`LOG10_UNIFORM_CUTOFFS`, `ARCSINH_COFACTORS`), `STABLE` (after the step-8 eval).
+  - [ ] Run (after the step-8 eval; pilot first); eval (later; `benchmark_eval.py` runs unchanged on the atoms).
 
 ---
 

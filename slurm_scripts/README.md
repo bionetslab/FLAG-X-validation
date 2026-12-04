@@ -128,3 +128,27 @@ sbatch.tinygpu --array=0-<L-1> slurm_scripts/sor_flagx_gpu.sh random   # on tiny
 python sample_order_robustness.py status random sklearn_cpu
 python sample_order_robustness.py missing random sklearn_cpu       # -> sbatch --array=<printed range> ...
 ```
+
+## Preprocessing ablation (`preprocessing_ablation.py`, PLAN.md step 9, `working_notes/preprocessing_ablation_plan.md`)
+
+One array task = one **condition** = (runner, dataset, outer split, transformation); it runs the 3 seeds × 3 scalings (9 atoms) on the step-8 minimal cell sequentially in one process (no lane worker, no time-left logic: 9 small atoms stay far below 24 h). Same resources as step 8 (Woody 4 cores, `--constraint=icx`; TinyGPU 1 RTX 2080 Ti, 4 threads), `--time=24:00:00`.
+
+| Array | Script | Env | Cluster | Methods | Tasks | Atoms |
+|---|---|---|---|---|---|---|
+| `sklearn_cpu` | `ppa_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 1550 | 13950 |
+| `flagx_cpu` | `ppa_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 775 | 6975 |
+| `flagx_gpu` | `ppa_flagx_gpu.sh` | `fx_flagx_gpu` | TinyGPU | mlp | 775 | 6975 |
+
+Counts for the grid of 2026-12-03 (16 transformations with channel-wise cut-offs, 15 without × 3 scalings; 10 datasets × 5 outer splits per runner). The manifest needs the step-8 `minimal_configs.json`; if the grid changes, update `--array`.
+
+```bash
+python preprocessing_ablation.py manifest sklearn_cpu    # prints the number of tasks T (--array=0-<T-1>)
+python preprocessing_ablation.py pilot sklearn_cpu       # pilot tasks (first split, default transformation) -> task times
+sbatch --array=<printed list> slurm_scripts/ppa_sklearn_cpu.sh
+sbatch slurm_scripts/ppa_sklearn_cpu.sh                  # full array (range in the script)
+sbatch.tinygpu slurm_scripts/ppa_flagx_gpu.sh            # on tinyx
+python preprocessing_ablation.py status sklearn_cpu      # atoms per status, tasks not ok
+python preprocessing_ablation.py missing sklearn_cpu     # tasks with never-started atoms -> sbatch --array=<range> ...
+```
+
+Atoms with a JSON are skipped (as step 7); a killed atom stays `started` (delete its JSON to rerun it). Logs: `results/preprocessing_ablation/logs/ppa_<array>/`.
