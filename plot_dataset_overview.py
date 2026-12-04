@@ -28,9 +28,10 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-from matplotlib.ticker import FuncFormatter, NullFormatter, ScalarFormatter
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter, ScalarFormatter
 
 from config import (DATA_CURATED, RESULTS, FIGURES, DATASETS, PLOT_DATASETS, DATASET_NAMES, PAGE_WIDTH, PAGE_HEIGHT,
                     PLOT_RC, FONT_PANEL, FONT_ANNOT, FONT_MIN)
@@ -44,6 +45,12 @@ FIG_DIR = os.path.join(FIGURES, 'dataset_overview')
 # Order of the class labels (short names from meta_labels.csv) on the x-axis of the class balance panels
 LABEL_ORDER = ['HSPC', 'M', 'M16', 'Ma', 'T', 'Th', 'NK', 'G', 'B', 'dyB', 'Blast', 'X', 'O']
 
+# Sample size figure: Lt1b / Lt2b left out, they have the same samples as Lt1 / Lt2 (same sample sizes)
+SAMPLE_SIZES_DATASETS = [d for d in PLOT_DATASETS if d not in ('lt1b', 'lt2b')]
+SAMPLE_SIZES_TITLES = {
+    'lt1': f"{DATASET_NAMES['lt1']} | {DATASET_NAMES['lt1b']}", 'lt2': f"{DATASET_NAMES['lt2']} | {DATASET_NAMES['lt2b']}",
+}
+
 # Class balance figures: wide panels for the multi-class datasets, narrow ones for the binary datasets
 CLASS_BALANCE_DATASETS = [
     'imstat', 'flowcyt', 'lt1', 'lt2', 'lt1b', 'lt2b', 'blast110_p1', 'blast110_p2', 'blast110_p3', 'blast110_p4',
@@ -54,9 +61,16 @@ CLASS_BALANCE_MOSAIC = """
     EFGHIJ
     """
 
+# Legend labels of the hue groups (BLAST110 sample types; the data keep the original codes)
+GROUP_LABELS = {'AML_Dx': 'AML diagnosis', 'AML_FU': 'AML follow-up', 'NBM': 'Normal bone marrow'}
+
 # Marker styles of the hue groups in the strip plots (colors: Set2)
 HUE_MARKERS = ['o', 's', '^', 'D', 'v', 'P', 'X', '*']
+BOX_WIDTH_IN = 0.2  # Printed box width (in) in class_balance_box.pdf, same in all panels
+BOX_ALPHA = 0.7  # Opacity of the box faces (the strip points lie behind the boxes)
 
+Y_MARGIN = 1.3  # Lower y limit of class_balance_box.pdf: power of 10 below the data divided by this factor
+LETTER_SHIFT_IN = 0.23  # Shift (in) of the panel letters to the left of the axes edge in class_balance_box.pdf
 NARROW_PANELS = 'EFGHIJ'  # Narrow panels of CLASS_BALANCE_MOSAIC: names with a space ('BLAST110 P1') on two lines
 
 
@@ -123,31 +137,32 @@ def plot_sample_sizes(hue: list[str] | None = None):
     df['group'] = add_hue_groups(df, hue)
     styles = get_hue_styles(df['group'])  # Same group colors in all panels, one legend under the figure
 
-    fig = plt.figure(figsize=(PAGE_WIDTH, PAGE_HEIGHT), constrained_layout=True, dpi=300)
+    # 4 of the former 5 rows (Lt1b / Lt2b left out), same panel height as before
+    fig = plt.figure(figsize=(PAGE_WIDTH, PAGE_HEIGHT * 4 / 5), constrained_layout=True, dpi=300)
     axd = fig.subplot_mosaic(
         """
         AB
         CD
         EF
         GH
-        IJ
         """
     )
 
-    for dataset, key in zip(PLOT_DATASETS, 'ABCDEFGHIJ'):
+    for dataset, key in zip(SAMPLE_SIZES_DATASETS, 'ABCDEFGH'):
         df_dataset = df[df['dataset'] == dataset]
         has_groups = df_dataset['group'].notna().any()
         sample_sizes_panel(
             sample_sizes=df_dataset['n_events'].to_numpy(),
-            title=DATASET_NAMES[dataset],
+            title=SAMPLE_SIZES_TITLES.get(dataset, DATASET_NAMES[dataset]),
             ax=axd[key],
             groups=df_dataset['group'].to_numpy() if has_groups else None,
             group_colors={g: c for g, (c, _) in styles.items()},
+            legend_loc='upper left' if dataset == 'imstat' else None,  # Imstat: the lower right is covered by bars
         )
 
     if styles:
-        fig.legend(handles=[Patch(facecolor=c, edgecolor='none', label=g) for g, (c, _) in styles.items()],
-                   loc='outside lower center', ncol=len(styles), frameon=False, title='Sample type (BLAST110)')
+        fig.legend(handles=[Patch(facecolor=c, edgecolor='none', label=GROUP_LABELS.get(g, g)) for g, (c, _) in styles.items()],
+                   loc='outside lower center', ncol=len(styles), frameon=False)
 
     annotate_mosaic(fig=fig, axd=axd, fontsize=FONT_PANEL)
 
@@ -158,6 +173,7 @@ def plot_sample_sizes(hue: list[str] | None = None):
 
 def plot_sample_sizes_box(hue: list[str] | None = None, log_scale: bool = True):
     df = pd.read_csv(os.path.join(RES_DIR, 'sample_sizes.csv'))
+    df = df[df['dataset'].isin(SAMPLE_SIZES_DATASETS)]  # Lt1b / Lt2b left out (same samples as Lt1 / Lt2)
     df['dataset_name'] = df['dataset'].map(DATASET_NAMES)
     df['group'] = add_hue_groups(df, hue)
 
@@ -165,10 +181,13 @@ def plot_sample_sizes_box(hue: list[str] | None = None, log_scale: bool = True):
 
     styles = get_hue_styles(df['group'])
     box_strip_panel(
-        data=df, x='dataset_name', y='n_events', order=[DATASET_NAMES[d] for d in PLOT_DATASETS], styles=styles,
-        log_scale=log_scale, ax=ax,
+        data=df, x='dataset_name', y='n_events', order=[DATASET_NAMES[d] for d in SAMPLE_SIZES_DATASETS],
+        styles=styles, log_scale=log_scale, ax=ax,
     )
-    ax.set_xticks(range(len(PLOT_DATASETS)), [two_lines(DATASET_NAMES[d]) for d in PLOT_DATASETS])
+    ax.set_xticks(range(len(SAMPLE_SIZES_DATASETS)), [
+        SAMPLE_SIZES_TITLES[d] if d in SAMPLE_SIZES_TITLES else two_lines(DATASET_NAMES[d])
+        for d in SAMPLE_SIZES_DATASETS
+    ])
     if styles:
         ax.legend(handles=hue_legend_handles(styles), loc='upper left')
 
@@ -195,7 +214,7 @@ def plot_class_balance():
             palette=palette,
             ax=axd[key],
         )
-        if key not in 'AE':
+        if key not in 'ACE':
             axd[key].set_ylabel(None)
 
     annotate_mosaic(fig=fig, axd=axd, fontsize=FONT_PANEL)
@@ -213,26 +232,73 @@ def plot_class_balance_box(hue: list[str] | None = None, log_scale: bool = True)
     styles = get_hue_styles(df['group'])
 
     fig = plt.figure(figsize=(PAGE_WIDTH, 7.0), constrained_layout=True, dpi=300)
+    # More horizontal padding than the default (3 pt): gap between the one-line titles of the narrow BLAST110 panels and
+    # the letter of the next panel
+    fig.get_layout_engine().set(w_pad=8 / 72)
     axd = fig.subplot_mosaic(CLASS_BALANCE_MOSAIC)
 
-    for dataset, key in zip(CLASS_BALANCE_DATASETS, 'ABCDEFGHIJ'):
-        df_dataset = df[df['dataset'] == dataset]
-        box_strip_panel(
-            data=df_dataset, x='name',  y='percentage',
-            order=[name for name in LABEL_ORDER if name in set(df_dataset['name'])],
-            styles=styles, log_scale=log_scale, ax=axd[key], box_palette=palette,
-        )
-        axd[key].set_title(two_lines(DATASET_NAMES[dataset]) if key in NARROW_PANELS else DATASET_NAMES[dataset])
-        axd[key].set_xlabel(None)  # The tick labels are the cell type labels
-        axd[key].set_ylabel('Events per sample (%)' if key in 'AE' else None)
-        if log_scale:  # Percentages as plain numbers (0.001, ..., 100) instead of powers of 10
-            axd[key].yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'))
-            axd[key].yaxis.set_minor_formatter(NullFormatter())
+    def draw_panels(box_widths: dict, axes_widths_in: dict) -> None:
+        for dataset, key in zip(CLASS_BALANCE_DATASETS, 'ABCDEFGHIJ'):
+            df_dataset = df[df['dataset'] == dataset]
+            ax = axd[key]
+            ax.clear()
+            box_strip_panel(
+                data=df_dataset, x='name',  y='percentage',
+                order=[name for name in LABEL_ORDER if name in set(df_dataset['name'])],
+                styles=styles, log_scale=log_scale, ax=ax, box_palette=palette, width=box_widths.get(key, 0.5),
+            )
+            ax.set_title(DATASET_NAMES[dataset])
+            ax.set_xlabel(None)  # The tick labels are the cell type labels
+            ax.set_ylabel('Events per sample (%)' if key in 'ACE' else None)
+            if log_scale:
+                # Lower limit slightly below the next power of 10 below the data (factor Y_MARGIN), so that the bottom of
+                # every axis has a labeled tick and points exactly at that power of 10 (Lt2: 0.01 %) do not touch the axis
+                y_min = df_dataset.loc[df_dataset['percentage'] > 0, 'percentage'].min()
+                y_bottom = 10 ** np.floor(np.log10(y_min))
+                ax.set_ylim(bottom=y_bottom / Y_MARGIN)
+                # Minor ticks only from the bottom tick upwards (none in the margin below it)
+                y_top = ax.get_ylim()[1]
+                ax.yaxis.set_minor_locator(FixedLocator([
+                    m * 10.0 ** e for e in range(int(np.log10(y_bottom)), int(np.ceil(np.log10(y_top))) + 1)
+                    for m in range(2, 10) if m * 10.0 ** e <= y_top
+                ]))
+                # Percentages as plain numbers (0.001, ..., 100) instead of powers of 10
+                ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'))
+                ax.yaxis.set_minor_formatter(NullFormatter())
+        annotate_mosaic(fig=fig, axd=axd, fontsize=FONT_PANEL)
+        # Letters LETTER_SHIFT_IN left of the axes edge (same printed shift in all panels), so that they do not sit
+        # under the two-line titles of the narrow panels ('BLAST110\nP1')
+        for key, ax in axd.items():
+            ax.set_title(key, loc='left', fontsize=FONT_PANEL, fontweight='bold',
+                         x=-LETTER_SHIFT_IN / axes_widths_in.get(key, np.inf))
 
+    leg = None
     if styles:
-        fig.legend(handles=hue_legend_handles(styles), loc='outside lower center', ncol=len(styles), frameon=False)
+        # Space for the legend under the figure (moved under the BLAST110 panels below)
+        leg = fig.legend(handles=hue_legend_handles(styles), loc='outside lower center', ncol=len(styles),
+                         frameon=False)
 
-    annotate_mosaic(fig=fig, axd=axd, fontsize=FONT_PANEL)
+    # Two passes: the first one gives the panel widths, the second one draws boxes of the same printed width
+    # (BOX_WIDTH_IN) in all panels (the jitter of the points matches the box width) and shifts the letters by the same
+    # printed distance (LETTER_SHIFT_IN)
+    draw_panels(box_widths={}, axes_widths_in={})
+    fig.canvas.draw()
+    axes_widths_in = {key: ax.get_window_extent().width / fig.dpi for key, ax in axd.items()}
+    box_widths = {key: BOX_WIDTH_IN / (axes_widths_in[key] / len(ax.get_xticks())) for key, ax in axd.items()}
+    draw_panels(box_widths=box_widths, axes_widths_in=axes_widths_in)
+
+    # Freeze the layout, then place the elements that need the final panel positions
+    fig.canvas.draw()
+    fig.set_layout_engine('none')
+    to_fig = fig.transFigure.inverted()
+    x_left, x_right = axd['G'].get_position().x0, axd['J'].get_position().x1
+    x_center = (x_left + x_right) / 2
+
+    if leg is not None:
+        # Legend centered under the BLAST110 panels (the hue groups are BLAST110 sample types)
+        y_bottom = leg.get_window_extent().transformed(to_fig).y0
+        leg.set_loc('lower center')
+        leg.set_bbox_to_anchor((x_center, y_bottom), transform=fig.transFigure)
 
     os.makedirs(FIG_DIR, exist_ok=True)
     plt.savefig(os.path.join(FIG_DIR, 'class_balance_box.pdf'), dpi=fig.dpi)
@@ -244,7 +310,7 @@ def plot_class_balance_box(hue: list[str] | None = None, log_scale: bool = True)
 # Adapted from legacy/validation/plt/plotting.py, plot_sample_sizes (mean, std and total always shown; optional hue)
 def sample_sizes_panel(
         sample_sizes: np.ndarray, title: str, ax: plt.Axes, groups: np.ndarray | None = None,
-        group_colors: dict | None = None,
+        group_colors: dict | None = None, legend_loc: str | None = None,
 ) -> None:
     # groups: hue group per sample (colors from group_colors); the groups are explained in the figure legend, the panel
     # legend shows only the mean and SD lines
@@ -259,34 +325,33 @@ def sample_sizes_panel(
     n = len(sample_sizes)
     x = np.arange(1, n + 1)
 
+    # No bar edges: with ~100 thin bars the edges dominate the bar color
     if groups is None:
-        ax.bar(x=x, height=sample_sizes, color='lightblue', edgecolor='darkgray', linewidth=0.3)
+        ax.bar(x=x, height=sample_sizes, color='lightblue', edgecolor='none')
     else:
-        # One color per group, bars still sorted by size; no bar edges, they would hide the colors of the thin bars
+        # One color per group, bars still sorted by size
         groups = groups[order]
         for group in sorted(set(groups)):
             mask = groups == group
             ax.bar(x=x[mask], height=sample_sizes[mask], color=group_colors[group], edgecolor='none')
 
-    ax.text(
-        0.02, 0.95, f'Total events: {sample_sizes.sum()}',
-        transform=ax.transAxes, ha='left', va='top', fontsize=FONT_ANNOT,
-        bbox=dict(facecolor='white', alpha=0.7, edgecolor='none', pad=1.5),
-    )
-
     m = sample_sizes.mean()
     std = sample_sizes.std()
-    ax.axhline(y=m, color='darkred', linestyle='-', linewidth=0.9, label=f'Mean: {int(m)}')
+    sd_label = f'SD: {round(std):,}'
+    ax.axhline(y=m, color='darkred', linestyle='-', linewidth=0.9, label=f'Mean: {round(m):,}')
     if m - std > sample_sizes.min():
-        ax.axhline(y=m - std, color='gold', linestyle='--', linewidth=0.9, label=f'Std: {np.round(std, 1)}')
+        ax.axhline(y=m - std, color='gold', linestyle='--', linewidth=0.9, label=sd_label)
     if m + std < sample_sizes.max():
         ax.axhline(y=m + std, color='gold', linestyle='--', linewidth=0.9,
-                   label=None if m - std > sample_sizes.min() else f'Std: {np.round(std, 1)}')
-    if groups is None:
-        ax.legend(loc='lower right')
-    else:
-        # Bars are sorted ascending, so the upper left is free (below the total events text)
-        ax.legend(loc='upper left', bbox_to_anchor=(0.0, 0.88))
+                   label=None if m - std > sample_sizes.min() else sd_label)
+
+    # Total events as the legend title: always directly above the mean and SD entries, in the same box
+    legend_kwargs = dict(title=f'Total events: {sample_sizes.sum():,}', title_fontsize=FONT_ANNOT, fontsize=FONT_ANNOT,
+                         alignment='left')
+    # Default: lower right without groups, upper left with groups (bars sorted ascending, so the upper left is free)
+    if legend_loc is None:
+        legend_loc = 'lower right' if groups is None else 'upper left'
+    ax.legend(loc=legend_loc, **legend_kwargs)
 
     # x-ticks: always 1 and n, plus matplotlib's ticks in between; an in-between tick closer than half a tick spacing to
     # 1 or n is dropped so that the labels do not overlap (e.g. n=107: 1, 20, ..., 80, 107 instead of ..., 80, 100, 107)
@@ -297,7 +362,7 @@ def sample_sizes_panel(
     ax.set_xticklabels([str(t) for t in [1] + inner + [n]])
 
     ax.set_title(title)
-    ax.set_xlabel(f'Sample ID (1–{n})')
+    ax.set_xlabel('Sample (sorted by size)')
     ax.set_ylabel('Number of events')
 
 
@@ -339,27 +404,35 @@ def box_strip_panel(
         log_scale: bool,
         ax: plt.Axes,
         box_palette: dict | None = None,
+        width: float = 0.5,
 ) -> None:
     # One box per x category (outliers not drawn, all samples are shown as strip points). Strip points are colored and
-    # marked by their hue group (column 'group', see add_hue_groups), points without group are gray circles.
+    # marked by their hue group (column 'group', see add_hue_groups), points without group are gray circles. width: box
+    # width in x data units (1 = category spacing); the jitter of the points spans the same width.
 
-    # Zero values cannot be shown on a log axis: they are left out and counted in the x tick labels
-    n_zero = data[data[y] <= 0].groupby(x).size() if log_scale else pd.Series(dtype=int)
+    # Zero values cannot be shown on a log axis: they are left out (explained in the figure caption)
     if log_scale:
         data = data[data[y] > 0]
 
     if box_palette is None:
         sns.boxplot(data=data, x=x, y=y, order=order, color='lightblue', showfliers=False, log_scale=log_scale,
-                    linewidth=0.6, ax=ax)
+                    linewidth=0.6, width=width, ax=ax)
     else:
         sns.boxplot(
             data=data, x=x, y=y, order=order, hue=x, palette=box_palette, legend=False, showfliers=False,
-            log_scale=log_scale, linewidth=0.6, ax=ax,
+            log_scale=log_scale, linewidth=0.6, width=width, ax=ax,
         )
+
+    # Semi-transparent box faces above the strip points, so that the points stay visible
+    for patch in ax.patches:
+        patch.set_facecolor(to_rgba(patch.get_facecolor(), BOX_ALPHA))
+        patch.set_zorder(2)
 
     rng_state = np.random.get_state()
     np.random.seed(0)  # Reproducible jitter
-    strip_kwargs = dict(x=x, y=y, order=order, jitter=0.25, size=1.5, alpha=0.8, log_scale=log_scale, ax=ax)
+    # clip_on=False: points at the lower axis limit (a power of 10, see plot_class_balance_box) are drawn in full
+    strip_kwargs = dict(x=x, y=y, order=order, jitter=width / 2, size=2.2, alpha=0.9, zorder=1, clip_on=False,
+                        log_scale=log_scale, ax=ax)
     no_group = data[data['group'].isna()]
     if len(no_group) > 0:
         sns.stripplot(data=no_group, color='dimgray', marker='o', **strip_kwargs)
@@ -368,12 +441,6 @@ def box_strip_panel(
         if len(data_group) > 0:
             sns.stripplot(data=data_group, color=color, marker=marker, **strip_kwargs)
     np.random.set_state(rng_state)
-
-    if len(n_zero) > 0:
-        ax.set_xticks(range(len(order)))
-        ax.set_xticklabels([
-            f'{c}\n(0 in {n_zero[c]})' if c in n_zero.index else c for c in order
-        ])
 
 
 def get_hue_column(df: pd.DataFrame, hue: list[str] | None) -> str | None:
@@ -402,7 +469,8 @@ def get_hue_styles(groups: pd.Series) -> dict:
 
 def hue_legend_handles(styles: dict) -> list[Line2D]:
     return [
-        Line2D([], [], color=color, marker=marker, linestyle='none', markersize=3.5, label=group)
+        Line2D([], [], color=color, marker=marker, linestyle='none', markersize=3.5,
+               label=GROUP_LABELS.get(group, group))
         for group, (color, marker) in styles.items()
     ]
 

@@ -28,7 +28,10 @@ Failure type of an atom (validation.eval_helpers.failure_type), columns failure 
 
 Outputs (<out> = results/benchmark_eval by default):
     atoms.csv   fit table, one row per manifest atom: atom_id, method, dataset, split, seed, config_id, param_source,
-                train_downsampling, atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
+                train_downsampling, [runner, n_samples, n_events, cell_source: only for benchmark_local.py and
+                preprocessing_ablation.py manifests; pp_id, trafo_id, trafo, trafo_param, scaling, is_default: only
+                for preprocessing_ablation.py manifests],
+                atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
                 n_train_samples, n_train_events, fit_s, fit_peak_mb, fit_peak_increase_mb, fit_gpu_peak_mb, host,
                 gpu, n_threads, cap_hit, fit_info_<key> (scalar fit_info entries)
                 (fit_s = wall time of preprocessing fit + build + fit; *_peak_mb = peak RSS of the process tree,
@@ -75,10 +78,14 @@ Outputs (<out> = results/benchmark_eval by default):
                 predicted it (NaN if none did; as in plot_benchmark.py), delta = score(method_a) - score(method_b)
                 over the dataset's test samples (all outer folds) that both methods predicted (incomplete results:
                 the available pairs are used). Columns: dataset, metric, average, method_a, method_b, n_samples
-                (paired samples), n_total (test samples of the dataset), mean_delta, sd_delta (SD of the per-sample
-                deltas, ddof 1), median_delta, q1_delta / q3_delta (quartiles of the per-sample deltas: IQR =
-                q3 - q1), ci_low / ci_high (95 % percentile bootstrap CI of the mean delta: N_BOOT resamples of
-                the paired samples with replacement, seed derived from dataset, metric and the pair). Both orders of
+                (paired samples), n_total (test samples of the dataset), n_patients (patients of the paired samples),
+                mean_delta, sd_delta (SD of the per-sample deltas, ddof 1), median_delta, q1_delta / q3_delta
+                (quartiles of the per-sample deltas: IQR = q3 - q1), ci_low / ci_high (95 % percentile CI of the mean delta from a cluster bootstrap over
+                patients: N_BOOT resamples of the patients of the paired samples with replacement (split CSV column
+                patient_id: donors for Imstat, one sample per patient in all other datasets), mean of a resample =
+                sum of the deltas of the drawn patients' samples / their number; seed derived from dataset, metric
+                and the pair; patients numbered in the order of their first paired sample, so with one sample per
+                patient the draws are those of a bootstrap over the samples). Both orders of
                 each pair are listed (a - b and b - a). All NaN if fewer than 2 paired samples.
                 Tests from the 95 % CI (each one-sided at alpha = 0.025), margin = config.DELTA (as in step 8):
                 superior (a better than b: ci_low > 0), noninferior (a not worse than b by delta or more:
@@ -123,6 +130,11 @@ OUT_DIR = os.path.join(config.RESULTS, 'benchmark_eval')
 OVERWRITE = False
 
 ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_downsampling']
+# Optional manifest columns passed through to atoms.csv (after param_source) if the manifest has them
+# (benchmark_local.py: runner and minimal cell; preprocessing_ablation.py: also the preprocessing arm); the step-7
+# manifests have none of them
+CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source', 'pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling',
+             'is_default']
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -201,7 +213,7 @@ def atom_table(manifest, in_dir):
         status = 'missing' if d is None else d['status']
         log_path, log_text = logs.get(r['atom_id'], (None, None))
         failure, error = failure_type(status, None if d is None else d.get('error'), log_text)
-        row = dict((c, r[c]) for c in ID_COLS + ['param_source'])
+        row = dict((c, r[c]) for c in ID_COLS + ['param_source'] + [c for c in CELL_COLS if c in r])
         row.update({'split': int(r['split']), 'seed': int(r['seed']), 'atom_status': status,
                     'phase': None if d is None else d.get('phase'), 'failure': failure,
                     'failure_phase': '' if status in ('ok', 'missing') else (d.get('phase') or ''),
@@ -222,13 +234,15 @@ def atom_table(manifest, in_dir):
                 'host': meta.get('host'),
                 'gpu': ';'.join(meta.get('gpus') or []),
                 'n_threads': d.get('n_threads'),
-                'cap_hit': cap_hit(r['method'], d['params'], d.get('fit_info')),
+                # The runner's name where the method is a variant (benchmark_local, preprocessing_ablation)
+                'cap_hit': cap_hit(r.get('runner', r['method']), d['params'], d.get('fit_info')),
             })
             for k, v in (d.get('fit_info') or {}).items():  # Scalars only
                 if not isinstance(v, (list, dict)):
                     row['fit_info_' + k] = v
         rows.append(row)
-    cols = (ID_COLS + ['param_source', 'atom_status', 'phase', 'failure', 'failure_phase', 'error', 'log',
+    extra = [c for c in CELL_COLS if manifest and c in manifest[0]]
+    cols = (ID_COLS + ['param_source'] + extra + ['atom_status', 'phase', 'failure', 'failure_phase', 'error', 'log',
                        'n_test_done', 'n_test', 'n_train_samples', 'n_train_events', 'fit_s', 'fit_peak_mb',
                        'fit_peak_increase_mb', 'fit_gpu_peak_mb', 'host', 'gpu', 'n_threads', 'cap_hit'])
     t = pd.DataFrame(rows)
@@ -493,6 +507,8 @@ def pairwise_table(dataset, scores):
         dataset (str): Dataset name.
         scores (pd.DataFrame): Score table of the dataset (Part 2).
     """
+    patient = pd.read_csv(os.path.join(config.DATA_SPLITS, dataset + '.csv'),
+                          dtype={'patient_id': str}).set_index('sample')['patient_id']
     rows = []
     for metric in METRICS:
         sample, average = sample_metric(scores, metric)
@@ -501,19 +517,28 @@ def pairwise_table(dataset, scores):
         methods = [m for m in config.PLOT_METHODS if m in wide.columns] + sorted(set(wide.columns) -
                                                                                   set(config.PLOT_METHODS))
         n_total = len(wide)
+        pat = patient.loc[wide.index.get_level_values('sample')].to_numpy()
         for i, a in enumerate(methods):
             for b in methods[i + 1:]:
                 d = (wide[a] - wide[b]).to_numpy()
-                d = d[~np.isnan(d)]  # Samples predicted by both methods
+                keep = ~np.isnan(d)  # Samples predicted by both methods
+                d, p = d[keep], pat[keep]
                 n = len(d)
+                n_patients = len(set(p))
                 if n < 2:
                     st = dict(mean_delta=np.nan, sd_delta=np.nan, median_delta=np.nan, q1_delta=np.nan,
                               q3_delta=np.nan, ci_low=np.nan, ci_high=np.nan)
                     p_ab = p_ba = dict(p_superior=np.nan, p_noninferior=np.nan, p_equivalent=np.nan)
                 else:
+                    # Cluster bootstrap over patients, numbered in the order of their first paired sample
+                    groups = list(pd.unique(p))
+                    gi = np.array([groups.index(x) for x in p])
+                    sums = np.bincount(gi, weights=d, minlength=len(groups))
+                    ns = np.bincount(gi, minlength=len(groups)).astype(float)
                     rng = np.random.default_rng(derive_seed('benchmark_eval', 'pairwise_deltas', dataset, metric,
                                                             a, b))
-                    boot = d[rng.integers(0, n, size=(N_BOOT, n))].mean(axis=1)
+                    idx = rng.integers(0, len(groups), size=(N_BOOT, len(groups)))
+                    boot = sums[idx].sum(axis=1) / ns[idx].sum(axis=1)
                     lo, hi = np.percentile(boot, [2.5, 97.5])
                     q1, med, q3 = np.percentile(d, [25, 50, 75])
                     st = dict(mean_delta=float(d.mean()), sd_delta=float(d.std(ddof=1)), median_delta=float(med),
@@ -524,13 +549,14 @@ def pairwise_table(dataset, scores):
                                 p_equivalent=p_eq)
                     p_ba = dict(p_superior=boot_p(boot, 0, 'ge'), p_noninferior=boot_p(boot, config.DELTA, 'ge'),
                                 p_equivalent=p_eq)
-                base = {'dataset': dataset, 'metric': metric, 'average': average, 'n_samples': n, 'n_total': n_total}
+                base = {'dataset': dataset, 'metric': metric, 'average': average, 'n_samples': n, 'n_total': n_total,
+                        'n_patients': n_patients}
                 rows.append(dict(base, method_a=a, method_b=b, **dict(st, **p_ab)))
                 rows.append(dict(base, method_a=b, method_b=a, mean_delta=-st['mean_delta'], sd_delta=st['sd_delta'],
                                  median_delta=-st['median_delta'], q1_delta=-st['q3_delta'],
                                  q3_delta=-st['q1_delta'], ci_low=-st['ci_high'], ci_high=-st['ci_low'], **p_ba))
     t = pd.DataFrame(rows, columns=['dataset', 'metric', 'average', 'method_a', 'method_b', 'n_samples', 'n_total',
-                                    'mean_delta', 'sd_delta', 'median_delta', 'q1_delta', 'q3_delta', 'ci_low',
+                                    'n_patients', 'mean_delta', 'sd_delta', 'median_delta', 'q1_delta', 'q3_delta', 'ci_low',
                                     'ci_high', 'p_superior', 'p_noninferior', 'p_equivalent'])
     # Decisions from the 95 % CI (each one-sided at alpha = 0.025); empty where the CI is NaN
     valid = t['ci_low'].notna()
@@ -579,7 +605,9 @@ def resource_table(atoms, scores):
 # Main
 # ---------------------------------------------------------------------------------------------------------------
 
-def main(in_dir, out_dir):
+def main(in_dir, out_dir, pairwise=True):
+    """All parts; pairwise=False skips Part 7 (pairwise_deltas.csv; preprocessing_ablation_eval.py: too many
+    variants for all pairs)."""
     os.makedirs(os.path.join(out_dir, 'scores'), exist_ok=True)
     os.makedirs(os.path.join(out_dir, 'populations'), exist_ok=True)
     manifest = load_manifest(in_dir)
@@ -643,7 +671,9 @@ def main(in_dir, out_dir):
 
     # --- Part 7: paired differences between methods
     p_pair = os.path.join(out_dir, 'pairwise_deltas.csv')
-    if not done(p_pair):
+    if not pairwise:
+        p_pair = 'skipped'
+    elif not done(p_pair):
         write_csv(pd.concat([pairwise_table(d, pd.read_csv(os.path.join(out_dir, 'scores', d + '.csv')))
                              for d in datasets], ignore_index=True), p_pair)
     print('pairwise deltas:', p_pair)

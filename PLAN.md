@@ -23,7 +23,7 @@ This file holds the rules, the open todos and a one-line summary of each decisio
 - Steps communicate only via files on disk. Each step reads the outputs of the previous one and writes into its own directory. Intermediate results are always saved.
 - Every step that runs many tasks enumerates them as a list (e.g. method × dataset × fold). A task is addressed by its index, so the same script runs sequentially (loop over all indices) or as a SLURM array job (`SLURM_ARRAY_TASK_ID`).
 - Tasks are idempotent and resumable: a task skips if its finished outputs exist, and writes atomically (temp file → rename) so a killed job leaves no half-written results.
-- Prediction and scoring are separate. Each task stores, per test sample, the raw evaluation counts (confusion matrix incl. abstentions, per-class TP/FP/FN/TN, class counts) and, where feasible, the predicted labels and probabilities (step 5). Metrics and aggregation are computed afterwards from these (step 10).
+- Prediction and scoring are separate. Each task stores, per test sample, the raw evaluation counts (confusion matrix incl. abstentions, per-class TP/FP/FN/TN, class counts) and, where feasible, the predicted labels and probabilities (step 5). Metrics and aggregation are computed afterwards from these (eval script of each step).
 
 **Environments**
 - One isolated conda env per method (or method group) and per analysis step (data curation, evaluation, plotting). Env files live in `envs/`, each with a header comment stating its purpose and tested versions.
@@ -53,9 +53,9 @@ Done: data loading, downsampling, joining, seeding, evaluation counts, resource 
 - [x] Score helpers (D8 rule): `validation/core/scores.py` (2026-11-10).
 
 **What every experiment stores** (convention, using the helpers above):
-- per test sample: the evaluation counts. Any metric (abstention-aware or not, per class or averaged) is computed later from them, without the per-cell predictions (step 10);
+- per test sample: the evaluation counts. Any metric (abstention-aware or not, per class or averaged) is computed later from them, without the per-cell predictions (eval scripts);
 - optional per-cell outputs (flag per experiment): predicted labels and, where the method has `predict_proba`, predicted probabilities. On where feasible (main benchmark); off where storage would blow up (e.g. training-data requirements) and in the tuning;
-- wall-clock time and peak CPU / GPU memory for training (`fit`, incl. the preprocessing fit) and for the inference on each test sample separately (`predict` / `predict_proba` + preprocessing transform); the scalability experiment (step 9) reuses these;
+- wall-clock time and peak CPU / GPU memory for training (`fit`, incl. the preprocessing fit) and for the inference on each test sample separately (`predict` / `predict_proba` + preprocessing transform);
 - run metadata: parameters, seed, env versions, git commit, hardware.
 - Downsampling is applied to the training samples; test samples are predicted in full unless an experiment states otherwise.
 
@@ -97,28 +97,23 @@ How the score, fit / predict time and memory depend on the number of training sa
 
 ### Step 9: Follow-up experiments
 Reuse the same splits, curated data and runners; only the task list changes. Candidates from the legacy results (`legacy/results/`), to be confirmed (the reduced/minimal training sets come from step 8):
-- local training: FLAG-X SOM and MLP trained on the reduced/minimal training sets in the local (CPU, limited resources) setting of Table 1,
-- scalability (runtime and memory vs data size),
+- local training: `benchmark_local.py` (implemented 2026-12-01, `DONE.md`). RF, HGB, MLP on CPU and on GPU (`mlp_cpu` / `mlp_gpu`) and SOM trained on the pooled step-8 minimal cell of each method × dataset (`minimal_configs.json`; no minimal cell → all data, `cell_source` = `fallback_all`), on the local laptop, sequential. Mirrors step 7 (outer splits, 3 seeds with the step-7 model seeds, all test samples in full, same output layout) for pairing per test sample; fresh training sample / event draw (own seed key `benchmark_local`, not the step-8 trials); params as step 8 (SOM 100 epochs); labels and probabilities stored.
+  - [ ] TODO in the script: `STABLE` (after the step-8 eval decision); create `fx_flagx_gpu` locally for `mlp_gpu`.
+  - [x] Eval `benchmark_local_eval.py` (2026-12-01, `DONE.md`): the tables of `benchmark_eval.py` on the local atoms (thin wrapper), nothing else; comparisons with full data are covered by steps 8 / 9 (sample order), everything else is derived from these tables when needed.
+  - [ ] Run (after the step-8 eval).
 - robustness to sample order: `sample_order_robustness.py` (implemented 2026-11-25, `DONE.md`; plan `working_notes/sample_order_robustness_plan.md`). 30 new trials per fold with 1 … n_min training samples at the events per sample of the step-8 minimal cell (n_min, ne_min), mirroring the step-8 setup; two arms with own output roots: `random` (random permutations) and `stratified` (round-robin over strata: LT subtype, Imstat lysis, BLAST110 sample_type; Flowcyt only in `random`). New trials from 0 with own seeds; the step-8 trials are not reused (decided 2026-11-25; replaces "continue the trial numbering"). Criterion: the primary criterion of the step-8 eval (paired non-inferiority, δ = 0.02, greedy; legacy criterion only for comparison). Gives the share of passing trials at the minimal cell and the per-trial minimal n_samples. Legacy ran these trials only on LT1 / LT2 (+ binary).
   - [ ] TODOs in the script: `STABLE` (after the step-8 eval decision), `N_TRIALS` (30 for now), lane time estimate from the step-8 `pred_s` before the run (SLURM `--time` / lane split).
   - [x] Eval `sample_order_robustness_eval.py` (2026-11-27, `DONE.md`): share of passing trials (counts only; CI later if needed), per-trial minimal n_samples, share by n; failed trials count as not passing; δ sweep; both stability variants; no arm comparison (figures). Tested on dummy results.
   - [ ] Run (after the step-8 eval); figure script `plot_sample_order_robustness.py` (arm comparison),
+- NK refinement (reviewer comment on the label refinement): `nk_refinement.py` (implemented 2026-11-30, `DONE.md`). RF / HGB / MLP / SOM trained on the old and on the re-gated NK labels of `imstat_nk`, each evaluated against both (4 train × eval combinations), Imstat outer splits, 3 seeds, overall best config (SOM 100 epochs), local CPU server, env `fx_flagx_cpu`.
+  - [x] Run (2026-11-30, 120 / 120 atoms ok), eval and figure `plot_nk_refinement.py` on the full results (2026-12-01, `DONE.md`); comparisons, findings and caveats in `working_notes/nk_refinement.md`.
+  - [ ] Final figure formatting (y-range / cap, switches), Holm check of the CIs if significance is claimed, confirm with the gating operator whether the re-gating was model-guided and whether donor 23's original gate differed; text for the reply (R1.3, R3.3, R4.8).
 - probabilistic predictions / abstention behaviour,
-- channel leave-out,
 - class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without),
-- preprocessing ablation (decided, see D3): rerun a subset (e.g. a few methods × datasets) with the alternative transformations (uniform cut-off 100, R4.m1; arcsinh) and normalizations, on the reduced/minimal training sets from the training data requirements experiment.
-
-### Step 10: Evaluation
-- Separate env. Reads the stored per-sample counts (step 5; per-cell labels / probabilities where stored, e.g. for calibration and abstention analyses), computes sample-wise scores (precision/recall/F1 etc.; port from `legacy/validation/utils/val_utils.py`), writes score tables. The scores implemented in the wrappers (`score`) are not used.
-- Scoring rule (D8): an abstained cell (-1) counts as a false negative for its true class and as a false positive for no class. The abstention rate is reported per sample alongside the scores.
-- Main comparison on the hard labels only. Predicted probabilities (where stored) are used only for secondary analyses on the methods that provide them (e.g. calibration, abstention behaviour), since not all methods have them (GateMeClass) and they differ in meaning (e.g. DGCyTOF's softmax is from before its reassignment step).
-- Aggregation across folds, datasets and methods; statistical comparison (to be decided at this step).
-
-### Step 11: Figures and tables
-- Separate env. Reads only score tables, writes to `figures/`.
-
-### Step 12: Documentation
-- README "Scripts" section: order of scripts, env per script, how to run sequentially and on SLURM.
+- preprocessing ablation (D3): `preprocessing_ablation.py` (implemented 2026-12-03, `DONE.md`; plan `working_notes/preprocessing_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell, grid transformation (log10 channel-wise where available; log10 uniform cut-offs and arcsinh cofactors 50, 100, 150, 200, 300, 500, 1000; none) × scaling (none, zscore, minmax), all arms incl. the default; mirrors step 7 (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, test samples in full, counts only); fresh training draw (seed key `preproc_ablation`), identical for all arms; SLURM arrays as step 8 (`slurm_scripts/ppa_<array>.sh`), one task = runner × dataset × split × transformation (9 atoms); 27,900 atoms in 3,100 tasks.
+  - [ ] TODOs in the script: grid values (`LOG10_UNIFORM_CUTOFFS`, `ARCSINH_COFACTORS`), `STABLE` (after the step-8 eval).
+  - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
+  - [ ] Run (after the step-8 eval; pilot first); figure script.
 
 ---
 
@@ -137,4 +132,4 @@ One line per decision; reasoning and sources in `DONE.md`.
 | D5 | Config format | **decided:** small shared `config.py` at root, per-script constants otherwise, no registries |
 | D6 | Use of tuned parameters | **decided:** both. Per-fold best for Imstat (nested CV); one consensus set (best mean inner score over all outer splits) for all other datasets. Exception steps 8 / 9: SOM n_epochs = 100 (2026-11-30) |
 | D7 | Compensation | **decided:** with flagx if the FCS file has a spillover matrix (only BLAST110) |
-| D8 | Abstention | **decided:** switched off where it is an option (LDA, GateMeClass, DeepCyTOF); built-in abstention (DGCyTOF, FLAG-X SOM) kept; abstained cells count as FN for their true class, abstention rate reported (step 10) |
+| D8 | Abstention | **decided:** switched off where it is an option (LDA, GateMeClass, DeepCyTOF); built-in abstention (DGCyTOF, FLAG-X SOM) kept; abstained cells count as FN for their true class, abstention rate reported (eval scripts) |
