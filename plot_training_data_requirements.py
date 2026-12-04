@@ -411,7 +411,7 @@ def plot_sensitivity(curves, minimal, path, right='events', in_dir=None):
         for m in methods:
             color = METHOD_COLORS[m]
             g = mn[(mn['dataset'] == d) & (mn['method'] == m) & (mn['order'] == 'greedy')].sort_values('delta')
-            if not len(g):  # Method not evaluated on this dataset (e.g. partial results)
+            if not len(g):  # No results of this method on this dataset
                 continue
             found = g['found'].astype(bool).to_numpy()
             y = [x_pos(v) if f else np.nan for v, f in zip(g['n_samples'], found)]
