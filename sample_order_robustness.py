@@ -21,9 +21,10 @@ not depend on the method, so the methods of a trial are paired.
 Atom = method x dataset x scheme x outer split x trial. As preprocessing_ablation.py, the manifest uses the step-7
 columns so that benchmark.atom_paths and benchmark_eval.py work unchanged: method = the variant <runner>__<scheme>
 (e.g. rf__random), seed = the trial, train_downsampling = null; extra columns runner, scheme, n_samples, n_events,
-stable. Task (one SLURM array index) = method x dataset x scheme x
-outer split x block of TRIALS_PER_TASK trials; tasks ordered dataset -> method -> scheme -> split -> block. The worker
-runs the atoms of its task one after the other: finished atoms (ok / failed) are skipped; an atom whose JSON is still
+stable. Task (one SLURM array index) = method x dataset x scheme x outer split x block of TRIALS_PER_TASK trials;
+tasks ordered block -> dataset -> method -> scheme -> split (SLURM starts array tasks roughly in index order, so trials
+0-9 of all cells run first; stopping early leaves the same number of trials for every cell). The worker runs the atoms
+of its task one after the other: finished atoms (ok / failed) are skipped; an atom whose JSON is still
 'started' after MAX_ATTEMPTS attempts (job killed: OOM, node failure, time limit) is recorded as failed; a Python
 error fails only the atom. No time limit per atom; a task killed by the job time limit continues at its unfinished atom
 when resubmitted ('missing').
@@ -181,21 +182,25 @@ def write_manifest(array, out, cells):
     if os.path.exists(path) and not OVERWRITE:
         print('{}: exists, kept (OVERWRITE = False)'.format(path))
         return read_manifest(path)
+    skipped = set()
     rows, task = [], 0
-    for dataset in DATASETS:
-        for method in tdr.methods_of(array):
-            c = cells.get((method, dataset))
-            if c is None or str(c[0]) == 'all':
-                print('skipped {} {}: {}'.format(method, dataset, 'no minimal cell' if c is None else 'n_min = all'))
-                continue
-            for scheme in SCHEMES:
-                if dataset not in scheme_datasets(scheme):
+    for start in range(0, N_TRIALS, TRIALS_PER_TASK):  # Block first: stopping early leaves equal trials everywhere
+        for dataset in DATASETS:
+            for method in tdr.methods_of(array):
+                c = cells.get((method, dataset))
+                if c is None or str(c[0]) == 'all':
+                    if (method, dataset) not in skipped:
+                        skipped.add((method, dataset))
+                        print('skipped {} {}: {}'.format(
+                            method, dataset, 'no minimal cell' if c is None else 'n_min = all'))
                     continue
-                for split in outer_splits(dataset):
-                    cid, params, source = tdr.frozen_params(method, dataset, split)
-                    for start in range(0, N_TRIALS, TRIALS_PER_TASK):
+                for scheme in SCHEMES:
+                    if dataset not in scheme_datasets(scheme):
+                        continue
+                    for split in outer_splits(dataset):
+                        cid, params, source = tdr.frozen_params(method, dataset, split)
+                        name = variant(method, scheme)
                         for trial in range(start, min(start + TRIALS_PER_TASK, N_TRIALS)):
-                            name = variant(method, scheme)
                             rows.append(OrderedDict([
                                 ('task', task), ('atom_id', benchmark.atom_id(name, dataset, split, trial, None)),
                                 ('method', name), ('runner', method), ('scheme', scheme), ('dataset', dataset),
