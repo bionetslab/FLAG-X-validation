@@ -18,7 +18,10 @@ samples are predicted in full. Parameters as in step 8 (training_data_requiremen
 split, trial, sample), join (dataset, split, trial, 'join'), model (method, dataset, split, trial). Order and events do
 not depend on the method, so the methods of a trial are paired.
 
-Atom = method x dataset x scheme x outer split x trial. Task (one SLURM array index) = method x dataset x scheme x
+Atom = method x dataset x scheme x outer split x trial. As preprocessing_ablation.py, the manifest uses the step-7
+columns so that benchmark.atom_paths and benchmark_eval.py work unchanged: method = the variant <runner>__<scheme>
+(e.g. rf__random), seed = the trial, train_downsampling = null; extra columns runner, scheme, n_samples, n_events,
+stable. Task (one SLURM array index) = method x dataset x scheme x
 outer split x block of TRIALS_PER_TASK trials; tasks ordered dataset -> method -> scheme -> split -> block. The worker
 runs the atoms of its task one after the other: finished atoms (ok / failed) are skipped; an atom whose JSON is still
 'started' after MAX_ATTEMPTS attempts (job killed: OOM, node failure, time limit) is recorded as failed; a Python
@@ -36,11 +39,11 @@ Usage (repo root):
     python sample_order_robustness.py missing <array> [--out DIR]
         Tasks with unfinished atoms (exclude tasks still running or pending), as an sbatch command.
     python sample_order_robustness.py status <array> [--out DIR]
-        Atom counts per status and method x dataset x scheme.
+        Atom counts per status and runner x dataset x scheme.
 
-Outputs (<out> = results/sample_order_robustness), as steps 7 / 8 one JSON and one counts CSV per atom:
-manifests/<array>.csv; atoms/<method>/<dataset>/<scheme>/split_<k>/trial_<t>.json (status, attempt, seeds, training samples and events per class, params, resources,
-metadata); counts/<same>.csv (per test sample x class: n_true, n_pred, n_abstained, tp, fp, fn, tn, pred_<label>,
+Outputs (<out> = results/sample_order_robustness), layout of step 7 (benchmark.atom_paths), one JSON and one counts
+CSV per atom: manifests/<array>.csv; atoms/<runner>__<scheme>/<dataset>/split_<k>_seed_<trial>.json (status, attempt,
+seeds, training samples and events per class, params, resources, metadata); counts/<same>.csv (per test sample x class: n_true, n_pred, n_abstained, tp, fp, fn, tn, pred_<label>,
 pred_abstained); SLURM logs logs/sor_<array>/.
 """
 
@@ -55,6 +58,7 @@ from collections import OrderedDict
 
 import numpy as np
 
+import benchmark
 import config
 import training_data_requirements as tdr
 from validation.core.data import load_meta_labels, load_meta_samples, load_sample, load_split, outer_splits
@@ -99,14 +103,13 @@ FINAL = ('ok', 'failed')
 
 # ### Names and paths ##################################################################################################
 
-def atom_stem(row):
-    return os.path.join(row['method'], row['dataset'], row['scheme'], 'split_{}'.format(row['split']),
-                        'trial_{}'.format(row['trial']))
+def variant(runner, scheme):
+    return '{}__{}'.format(runner, scheme)
 
 
 def atom_paths(out, row):
-    stem = atom_stem(row)
-    return os.path.join(out, 'atoms', stem + '.json'), os.path.join(out, 'counts', stem + '.csv')
+    """(json, counts csv) of a manifest row: the step-7 layout (benchmark.atom_paths)."""
+    return benchmark.atom_paths(out, row)[:2]
 
 
 def manifest_path(out, array):
@@ -154,8 +157,8 @@ def scheme_datasets(scheme):
 
 # ### Manifest #########################################################################################################
 
-MANIFEST_COLS = ['task', 'atom_id', 'method', 'dataset', 'scheme', 'split', 'trial', 'n_samples', 'n_events',
-                 'stable', 'config_id', 'param_source', 'params']
+MANIFEST_COLS = ['task', 'atom_id', 'method', 'runner', 'scheme', 'dataset', 'split', 'seed', 'n_samples',
+                 'n_events', 'stable', 'config_id', 'param_source', 'train_downsampling', 'params']
 
 
 def minimal_cells():
@@ -192,13 +195,13 @@ def write_manifest(array, out, cells):
                     cid, params, source = tdr.frozen_params(method, dataset, split)
                     for start in range(0, N_TRIALS, TRIALS_PER_TASK):
                         for trial in range(start, min(start + TRIALS_PER_TASK, N_TRIALS)):
-                            row = OrderedDict([
-                                ('task', task), ('atom_id', None), ('method', method), ('dataset', dataset),
-                                ('scheme', scheme), ('split', split), ('trial', trial), ('n_samples', c[0]),
-                                ('n_events', c[1]), ('stable', STABLE), ('config_id', cid),
-                                ('param_source', source), ('params', json.dumps(params, sort_keys=True))])
-                            row['atom_id'] = atom_stem(row).replace(os.sep, '__')
-                            rows.append(row)
+                            name = variant(method, scheme)
+                            rows.append(OrderedDict([
+                                ('task', task), ('atom_id', benchmark.atom_id(name, dataset, split, trial, None)),
+                                ('method', name), ('runner', method), ('scheme', scheme), ('dataset', dataset),
+                                ('split', split), ('seed', trial), ('n_samples', c[0]), ('n_events', c[1]),
+                                ('stable', STABLE), ('config_id', cid), ('param_source', source),
+                                ('train_downsampling', 'null'), ('params', json.dumps(params, sort_keys=True))]))
                         task += 1
     save_csv(path, MANIFEST_COLS, [[r[k] for k in MANIFEST_COLS] for r in rows])
     print('{}: {} atoms, {} tasks'.format(path, len(rows), task))
@@ -221,16 +224,17 @@ def sbatch_command(array, ids):
 
 def run_atom(array, row, out, attempt, smoke=False):
     env, device, _ = ARRAYS[array]
-    method, dataset, scheme = row['method'], row['dataset'], row['scheme']
-    split, trial = int(row['split']), int(row['trial'])
+    method, dataset, scheme = row['runner'], row['dataset'], row['scheme']
+    split, trial = int(row['split']), int(row['seed'])
     ns, ne = int(row['n_samples']), row['n_events']
     ne = 'all' if ne == 'all' else int(ne)
     params = json.loads(row['params'])
     json_path, counts_path = atom_paths(out, row)
     column = 'split_{}'.format(split)
     info = OrderedDict([
-        ('atom_id', row['atom_id']), ('method', method), ('array', array), ('env', env), ('device', device),
-        ('dataset', dataset), ('scheme', scheme), ('split', split), ('trial', trial), ('n_samples', ns),
+        ('atom_id', row['atom_id']), ('method', row['method']), ('runner', method), ('array', array), ('env', env),
+        ('device', device), ('dataset', dataset), ('scheme', scheme), ('split', split), ('seed', trial),
+        ('trial', trial), ('n_samples', ns),
         ('n_events', ne), ('stable', row['stable'] == 'True'), ('split_column', column),
         ('config_id', row['config_id']), ('param_source', row['param_source']), ('params', params),
         ('status', 'started'), ('phase', 'fit'), ('attempt', attempt), ('error', None), ('smoke', smoke),
@@ -305,7 +309,8 @@ def run_atom(array, row, out, attempt, smoke=False):
         print('{} fit done ({:.1f} s)'.format(now(), res_fit['wall_s']))
         sys.stdout.flush()
 
-        header = (['method', 'dataset', 'scheme', 'split', 'trial', 'n_samples', 'n_events', 'config_id', 'sample',
+        header = (['method', 'runner', 'scheme', 'dataset', 'split', 'seed', 'n_samples', 'n_events', 'config_id',
+                   'sample',
                    'n_events_sample', 'n_events_used', 'label', 'n_true', 'n_pred', 'n_abstained', 'tp', 'fp', 'fn',
                    'tn'] + ['pred_{}'.format(l) for l in labels] + ['pred_abstained'])
         rows = []
@@ -322,7 +327,8 @@ def run_atom(array, row, out, attempt, smoke=False):
             cm = confusion_counts(yv, y_pred, labels)
             cc = class_counts(cm)
             for i, l in enumerate(labels):
-                rows.append([method, dataset, scheme, split, trial, ns, ne, row['config_id'], s, n_events_sample,
+                rows.append([row['method'], method, scheme, dataset, split, trial, ns, ne, row['config_id'], s,
+                             n_events_sample,
                              int(yv.shape[0]), l]
                             + [int(cc[k][i]) for k in ('n_true', 'n_pred', 'n_abstained', 'tp', 'fp', 'fn', 'tn')]
                             + [int(v) for v in cm[i]])
@@ -382,7 +388,7 @@ def print_status(array, out):
     counts, total = OrderedDict(), OrderedDict()
     for r in read_manifest(manifest_path(out, array)):
         st = atom_status(out, r)
-        key = (r['method'], r['dataset'], r['scheme'])
+        key = (r['runner'], r['dataset'], r['scheme'])
         counts.setdefault(key, OrderedDict())
         counts[key][st] = counts[key].get(st, 0) + 1
         total[st] = total.get(st, 0) + 1

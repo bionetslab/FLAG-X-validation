@@ -15,7 +15,7 @@ Outputs: as benchmark_eval.py (see its docstring for all columns): atoms.csv, sc
 populations/<dataset>.csv, population_agreement.csv, fold_seed_scores.csv, fold_seed_variability.csv,
 pairwise_deltas.csv, resources.csv. Differences that follow from the local run:
     - method = the benchmark_local.py method (rf, hgb, mlp_cpu, mlp_gpu, som); atoms.csv also has the manifest columns
-      runner, n_samples, n_events, cell_source (minimal cell of the atom); train_downsampling is empty (null).
+      runner, n_samples, n_events, cell_source, stable (minimal cell of the atom); train_downsampling is empty (null).
     - pairwise_deltas.csv: all pairs of the local methods, incl. mlp_cpu vs. mlp_gpu.
     - No SLURM logs: an interrupted atom (status 'started') has failure 'killed_unknown' and no log.
 Each part is skipped if its outputs exist (benchmark_eval.OVERWRITE).

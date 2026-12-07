@@ -30,7 +30,8 @@ Outputs (<out> = results/benchmark_eval by default):
     atoms.csv   fit table, one row per manifest atom: atom_id, method, dataset, split, seed, config_id, param_source,
                 train_downsampling, [runner, n_samples, n_events, cell_source: only for benchmark_local.py and
                 preprocessing_ablation.py manifests; pp_id, trafo_id, trafo, trafo_param, scaling, is_default: only
-                for preprocessing_ablation.py manifests],
+                for preprocessing_ablation.py manifests; stable: for benchmark_local.py, preprocessing_ablation.py and
+                sample_order_robustness.py manifests; scheme: only for sample_order_robustness.py manifests],
                 atom_status, phase, failure, failure_phase, error, log, n_test_done, n_test,
                 n_train_samples, n_train_events, fit_s, fit_peak_mb, fit_peak_increase_mb, fit_gpu_peak_mb, host,
                 gpu, n_threads, cap_hit, fit_info_<key> (scalar fit_info entries)
@@ -131,10 +132,11 @@ OVERWRITE = False
 
 ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_downsampling']
 # Optional manifest columns passed through to atoms.csv (after param_source) if the manifest has them
-# (benchmark_local.py: runner and minimal cell; preprocessing_ablation.py: also the preprocessing arm); the step-7
+# (benchmark_local.py: runner and minimal cell; preprocessing_ablation.py: also the preprocessing arm;
+# all three: the stability flag of the minimal cell; sample_order_robustness.py: also the order scheme); the step-7
 # manifests have none of them
 CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source', 'pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling',
-             'is_default']
+             'is_default', 'scheme', 'stable']
 
 
 # ---------------------------------------------------------------------------------------------------------------

@@ -14,7 +14,8 @@ Usage:
 Part A (benchmark_eval.main, pairwise=False): atoms.csv, scores/<dataset>.csv, failures.csv, populations/<dataset>.csv,
 population_agreement.csv, fold_seed_scores.csv, fold_seed_variability.csv, resources.csv, all columns as in
 benchmark_eval.py. method = the variant <runner>__<pp_id> (e.g. rf__asinh-cf150__zscore); atoms.csv also has the
-manifest columns runner, n_samples, n_events, cell_source, pp_id, trafo_id, trafo, trafo_param, scaling, is_default.
+manifest columns runner, n_samples, n_events, cell_source, stable, pp_id, trafo_id, trafo, trafo_param, scaling,
+is_default.
 pairwise_deltas.csv is not written (all pairs of ~190 variants per dataset; Part B compares each arm with the default).
 
 Part B: arm_deltas.csv, one row per runner x dataset x metric x arm (all arms except the default; runners in the order
