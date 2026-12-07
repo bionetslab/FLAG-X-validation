@@ -65,7 +65,7 @@ Done: `tune_hyperparameters.py`, atom format, smoke test, grid review (295 confi
 - [x] Best configs (D6, 2026-11-10): argmax mean at the outer level (per outer split, Imstat) and the overall level (consensus); incomplete configs excluded; ties → default, then lowest config_id → `results/tune_hyperparameters_eval/best_configs/params_{outer,overall}_<method>.json` (read by step 7).
 - [x] Effect of tuning (2026-11-11): best vs. default per method, Δ per unit one level below the selection level (overall: per outer split; outer: per inner fold), partial results used; grid flatness; box plots (`plot_effect_of_tuning.py`; `DONE.md`).
 
-### Step 7: Main benchmark
+### Step 7: Main benchmark -- DONE
 - [x] `benchmark.py` (2026-11-11): atoms = method × dataset × outer split × model seed (1400 in 6 arrays, `slurm_scripts/bench_<array>.sh`), counts + predicted labels per test sample, optional training downsampling per (method, dataset) (`TRAIN_DOWNSAMPLING`, off) for a second run after OOM / timeout (`working_notes/benchmark_plan.md`, `DONE.md`).
 - [x] Run setup (2026-11-11): Woody arrays with 32 cores (248 GB); per-atom progress (`phase`, fit resources and counts written after the fit and after each test sample); commands `pilot` and `cap` (`DONE.md`).
 - [x] Pilot (2026-11-12): 116 / 120 ok; SOM × BLAST110 OOM in flagx's unit annotation (full events × units distance matrix), fixed in the runner by a chunk-wise BMU computation with identical results; SOM training is not deterministic (already 3 seeds) (`DONE.md`).
@@ -82,7 +82,7 @@ Done: `tune_hyperparameters.py`, atom format, smoke test, grid review (295 confi
 - Hyperparameters (D6): Imstat tasks use the per-fold parameters of their outer split (`best_configs/params_outer_<method>.json`, `['splits'][str(split)]['params']`); all other datasets use the consensus parameters (`params_overall_<method>.json`, `['params']`).
 - Run sequentially or as a SLURM array job; GPU only where it helps (FLAG-X MLP, DGCyTOF).
 
-### Step 8: Training data requirements
+### Step 8: Training data requirements -- DONE
 How the score, fit / predict time and memory depend on the number of training samples × events per sample, under a fixed small budget (4 CPUs or 1 GPU, 1 h per atom). Determines the reduced / minimal training sets used in step 9. Design: `working_notes/training_data_requirements_plan.md`.
 - Script `training_data_requirements.py` (all Py3.5-compatible like `benchmark.py`); methods constant at the top: RF, HGB, MLP, SOM (decided 2026-11-24, `DONE.md`).
 - Atom = method × dataset × outer split × trial × n_samples × n_events. Trial = training sample order + downsampling seed (model seed tied to the trial); the first n samples of a per-trial permutation of the outer training samples (nested, same for all methods); events downsampled per sample on the fly (first n of a fixed stratified per-sample event order, so nested over n_events); test samples predicted in full; counts + resources per atom, no predictions; params as in step 7 (D6), except SOM with n_epochs = 100 instead of the tuned 2000 (`PARAM_OVERRIDES`, also used by step 9; the step-7 baseline keeps 2000 epochs, accepted discrepancy; 2026-11-30, `DONE.md`).
@@ -104,7 +104,6 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - [x] `fx_flagx_gpu` created locally, `mlp_gpu` smoke-tested (2026-12-07, `DONE.md`).
   - [ ] Run: `manifest`, then one dataset group per night with `run ... --datasets` (sequential, nothing else running).
   - [x] Eval `benchmark_local_eval.py` (2026-12-01, `DONE.md`): the tables of `benchmark_eval.py` on the local atoms (thin wrapper), nothing else; comparisons with full data are covered by steps 8 / 9 (sample order), everything else is derived from these tables when needed.
-  - [ ] Run (after the step-8 eval).
 - robustness to sample order: `sample_order_robustness.py` (redesigned 2026-12-07, `DONE.md`; plan `working_notes/sample_order_robustness_plan.md`). Only the pooled step-8 minimal cell (`STABLE = True`), 100 new trials per scheme and fold (new sample order, new stratified event draw, new model seed; paired across methods); schemes `random` and `round_robin` (balanced over strata: LT subtype, Imstat lysis, BLAST110 sample_type; Flowcyt only in `random`); RF, HGB, MLP, SOM with the step-8 params; 37,500 atoms in 3,750 tasks of 10 trials (`slurm_scripts/sor_<array>.sh`, `--time` 8 / 12 / 12 h); step-7 output layout (`method` = `<runner>__<scheme>`, `seed` = trial). Replaces the legacy sample-order figure.
   - [x] Run script and SLURM scripts, smoke test (SLURM job, 2026-12-07, `DONE.md`).
   - [x] Eval `sample_order_robustness_eval.py` (2026-12-07, `DONE.md`): `benchmark_eval.py` tables + `trial_scores.csv` (per trial: mean d vs step 7, patient bootstrap CI, noninferior / inconclusive / inferior at `config.DELTA`) + `pass_rates.csv` (fraction of non-inferior trials per runner × dataset × scheme). Tested on the smoke output.
@@ -112,12 +111,12 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
 - NK refinement (reviewer comment on the label refinement): `nk_refinement.py` (implemented 2026-11-30, `DONE.md`). RF / HGB / MLP / SOM trained on the old and on the re-gated NK labels of `imstat_nk`, each evaluated against both (4 train × eval combinations), Imstat outer splits, 3 seeds, overall best config (SOM 100 epochs), local CPU server, env `fx_flagx_cpu`.
   - [x] Run (2026-11-30, 120 / 120 atoms ok), eval and figure `plot_nk_refinement.py` on the full results (2026-12-01, `DONE.md`); comparisons, findings and caveats in `working_notes/nk_refinement.md`.
   - [ ] Final figure formatting (y-range / cap, switches), Holm check of the CIs if significance is claimed, confirm with the gating operator whether the re-gating was model-guided and whether donor 23's original gate differed; text for the reply (R1.3, R3.3, R4.8).
-- probabilistic predictions / abstention behaviour,
-- class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without),
 - preprocessing ablation (D3): `preprocessing_ablation.py` (implemented 2026-12-03, `DONE.md`; plan `working_notes/preprocessing_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell, grid transformation (log10 channel-wise where available; log10 uniform cut-offs and arcsinh cofactors 50, 100, 150, 300, 700, 1500 (same grid for both); no untransformed arm) × scaling (none, zscore, minmax), all arms incl. the default; mirrors step 7 (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, test samples in full, counts only); fresh training draw (seed key `preproc_ablation`), identical for all arms; SLURM arrays as step 8 (`slurm_scripts/ppa_<array>.sh`), one task = runner × dataset × split × transformation (9 atoms); 22,500 atoms in 2,500 tasks.
   - Grid values and `STABLE` (True, stability rule) set 2026-12-07; next: manifests, pilot, full run.
   - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
   - [ ] Run (after the step-8 eval; pilot first); figure script.
+- probabilistic predictions / abstention behaviour: the probabilities are saved by the local run (`benchmark_local.py`, `predictions/` npz with `proba`), no extra training run needed,
+- class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without).
 
 ---
 
