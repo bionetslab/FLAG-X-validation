@@ -11,7 +11,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --constraint=icx
 #SBATCH --time=24:00:00
-#SBATCH --array=0-774
+#SBATCH --array=0-624
 #SBATCH --job-name=ppa_flagx_cpu
 #SBATCH --output=results/preprocessing_ablation/logs/%x/%A_%a.out
 #SBATCH --export=NONE

@@ -13,7 +13,8 @@ Preprocessing arms = transformation x scaling (validation.core.preprocessing.Pre
 training data only):
     transformations: 'log10-ch' (log10 with the channel-wise cut-offs of config.LOG10_CUTOFFS; only datasets that have
     them: Imstat, LT1 / LT2 and the binary versions), 'log10-c<c>' (log10 with the uniform cut-off c,
-    LOG10_UNIFORM_CUTOFFS), 'asinh-cf<c>' (arcsinh with cofactor c, ARCSINH_COFACTORS), 'none' (untransformed);
+    LOG10_UNIFORM_CUTOFFS), 'asinh-cf<c>' (arcsinh with cofactor c, ARCSINH_COFACTORS); no untransformed arm
+    (never used for flow data, and the reviewer asked about the cut-offs, not about preprocessing in general);
     scalings: SCALINGS ('none', 'zscore', 'minmax' with range (0, 1)).
     All arms are run, also the main-benchmark input (manifest column is_default: 'log10-ch__none', or 'log10-c100__none'
     for Flowcyt / BLAST110). Arm id pp_id = '<trafo id>__<scaling>', e.g. 'asinh-cf150__zscore'.
@@ -46,7 +47,7 @@ Tasks (SLURM array):
 
 Commands:
     python preprocessing_ablation.py manifest <array> [--configs PATH] [--out DIR]
-        Writes the frozen atom list <out>/manifests/<array>.csv (order runner -> dataset -> split -> transformation
+        Writes the frozen atom list <out>/manifests/<array>.csv (order dataset -> runner -> split -> transformation
         (= task) -> seed -> scaling), creates the SLURM log dir, prints the cell per runner x dataset and the number of
         tasks T (SLURM: --array=0-<T-1>). Any env with numpy works (no method code is imported).
     python preprocessing_ablation.py run <array> [<task> | all] [--out DIR] [--smoke]
@@ -106,13 +107,14 @@ OUT = os.path.join(config.RESULTS, 'preprocessing_ablation')
 MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval', 'minimal_configs.json')
 OVERWRITE = False  # False: atoms with a JSON are skipped (as step 7)
 
-# TODO: decide after the real step-8 eval: minimal cell with the stability rule (True) or the naive minimum (False)
-STABLE = True
+STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
 
 # Grid (all arms are run, also the main-benchmark input). log10 with channel-wise cut-offs is added for every dataset
 # whose config.LOG10_CUTOFFS entry is a dict
-LOG10_UNIFORM_CUTOFFS = [50, 100, 150, 200, 300, 500, 1000]  # TODO: confirm values
-ARCSINH_COFACTORS = [50, 100, 150, 200, 300, 500, 1000]  # TODO: confirm values
+# Same grid for both (decided 2026-12-07): 100 = default (recomputed in this run), 50 below it, 150 = common arcsinh
+# default, then ~x2 steps up to 1500 = top of the channel-wise fluorescence cut-offs (config.LOG10_CUTOFFS)
+LOG10_UNIFORM_CUTOFFS = [50, 100, 150, 300, 700, 1500]
+ARCSINH_COFACTORS = [50, 100, 150, 300, 700, 1500]
 SCALINGS = ['none', 'zscore', 'minmax']  # minmax: range (0, 1)
 
 N_SEEDS = 3  # Model seeds 0..2, as step 7 (all methods here are stochastic)
@@ -144,7 +146,6 @@ def transformations(dataset):
         out.append(('log10-c{}'.format(c), 'log10_cutoff', {'cutoff': c}, c))
     for c in ARCSINH_COFACTORS:
         out.append(('asinh-cf{}'.format(c), 'arcsinh', {'cofactor': c}, c))
-    out.append(('none', 'none', {}, ''))
     return out
 
 
@@ -173,8 +174,10 @@ def write_manifest(array, out, configs_path):
     cells = minimal_cells(configs_path, STABLE)
     sizes = dict((d, tdr.sample_sizes(d)) for d in DATASETS)
     rows, index, task, report = [], 0, 0, OrderedDict()
-    for runner in runners:
-        for dataset in DATASETS:
+    # Dataset outermost (config.DATASETS order: Imstat, LT, then Flowcyt and BLAST110 last), runner inside: SLURM starts
+    # low indices first, so the cheap datasets finish first for both runners and give early partial results
+    for dataset in DATASETS:
+        for runner in runners:
             if (runner, dataset) not in cells:
                 raise ValueError('{}: no entry for {} x {}'.format(configs_path, runner, dataset))
             cell = cells[(runner, dataset)]

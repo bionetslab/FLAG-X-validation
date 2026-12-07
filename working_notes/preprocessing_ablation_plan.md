@@ -12,13 +12,16 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
 - **Methods:** RF, HGB, FLAG-X MLP, FLAG-X SOM (the step-8 methods; only they have minimal cells).
 - **Training data:** the pooled step-8 minimal cell of each method × dataset (`minimal_configs.json`, `STABLE`), as
   all step-9 ablations (full data infeasible). No cell → all data (`fallback_all`).
-- **Grid** (constants at the top of the script, values marked TODO for a final check):
+- **Grid** (constants at the top of the script; values set 2026-12-07):
   - transformations: `log10-ch` (channel-wise `config.LOG10_CUTOFFS`, only Imstat, LT1 / LT2, LT1b / LT2b),
-    `log10-c<c>` and `asinh-cf<c>` for c in 50, 100, 150, 200, 300, 500, 1000, `none`;
+    `log10-c<c>` and `asinh-cf<c>` for c in 50, 100, 150, 300, 700, 1500 (same grid for both: 100 = default,
+    recomputed in this run; 50 below it; 150 = common arcsinh default; ~×2 steps up to 1500 = top of the channel-wise
+    fluorescence cut-offs; no untransformed
+    arm, removed 2026-12-07: never used for flow data; the reviewer asked about the cut-offs);
   - scalings: `none`, `zscore`, `minmax` (0, 1);
   - all arms are run, including the main-benchmark input (manifest column `is_default`: `log10-ch__none`, or
     `log10-c100__none` for Flowcyt / BLAST110), so the reference comes from the same run.
-  - 48 arms per dataset with channel-wise cut-offs, 45 without.
+  - 39 arms per dataset with channel-wise cut-offs, 36 without.
 - **Atom** = method × arm × dataset × outer split × seed (3 seeds), as step 7: fit (preprocessing fitted on the
   atom's training data only + model), predict every test sample in full, counts per test sample + resources. No
   predicted labels (counts suffice for the `benchmark_eval.py` tables).
@@ -39,7 +42,7 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
   overhead larger than many fits); one task per runner × dataset × split × seed with all 48 arms (shares the
   training data across all arms, but up to 48 atoms per task can exceed 24 h, needs the step-8 time-left / resubmit
   logic, and one crash costs many atoms).
-  27,900 atoms in 3,100 tasks (sklearn_cpu 1,550, flagx_cpu 775, flagx_gpu 775).
+  22,500 atoms in 2,500 tasks (sklearn_cpu 1,250, flagx_cpu 625, flagx_gpu 625).
 - **Eval compatibility:** manifest `method` = variant `<runner>__<pp_id>` (e.g. `rf__asinh-cf150__zscore`), `runner`
   separate, `train_downsampling` = null → `benchmark.atom_paths` and `benchmark_eval.py` work unchanged (checked on
   the smoke run). For the later eval: `eval_helpers.cap_hit` keys on the method name (variants get None, map to
@@ -47,7 +50,7 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
   of interest); the arm columns (`pp_id`, `trafo_id`, `trafo_param`, `scaling`, `is_default`) are in the manifest.
 
 ## Open
-- Final grid values (TODO in the script); `STABLE` after the step-8 eval.
+- Grid values and `STABLE` (True: minimal cell with the stability rule, the step-8 primary variant) set 2026-12-07.
 - Pilot (`pilot <array>`: first split, default transformation per runner × dataset) to check task times before the
   full run.
 

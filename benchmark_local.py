@@ -83,8 +83,7 @@ OUT = os.path.join(config.RESULTS, 'benchmark_local')
 MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval', 'minimal_configs.json')
 OVERWRITE = False  # False: atoms with status 'ok' are kept
 
-# TODO: decide after the real step-8 eval: minimal cell with the stability rule (True) or the naive minimum (False)
-STABLE = True
+STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
 
 N_SEEDS = 3  # Model seeds 0..2, as step 7 (all methods here are stochastic)
 SAVE_LABELS = True  # Per-cell predicted labels per test sample

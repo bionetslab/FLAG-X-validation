@@ -135,9 +135,9 @@ One array task = one **condition** = (runner, dataset, outer split, transformati
 
 | Array | Script | Env | Cluster | Methods | Tasks | Atoms |
 |---|---|---|---|---|---|---|
-| `sklearn_cpu` | `ppa_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 1550 | 13950 |
-| `flagx_cpu` | `ppa_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 775 | 6975 |
-| `flagx_gpu` | `ppa_flagx_gpu.sh` | `fx_flagx_gpu` | TinyGPU | mlp | 775 | 6975 |
+| `sklearn_cpu` | `ppa_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 1250 | 11250 |
+| `flagx_cpu` | `ppa_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 625 | 5625 |
+| `flagx_gpu` | `ppa_flagx_gpu.sh` | `fx_flagx_gpu` | TinyGPU | mlp | 625 | 5625 |
 
 Counts for the grid of 2026-12-03 (16 transformations with channel-wise cut-offs, 15 without × 3 scalings; 10 datasets × 5 outer splits per runner). The manifest needs the step-8 `minimal_configs.json`; if the grid changes, update `--array`.
 

@@ -11,7 +11,7 @@
 #SBATCH --gres=gpu:rtx2080ti:1
 #SBATCH --time=24:00:00
 #SBATCH --job-name=ppa_flagx_gpu
-#SBATCH --array=0-774
+#SBATCH --array=0-624
 #SBATCH --output=results/preprocessing_ablation/logs/%x/%A_%a.out
 #SBATCH --export=NONE
 
