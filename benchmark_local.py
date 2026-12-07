@@ -1,9 +1,9 @@
 """
 Local benchmark (PLAN.md step 9, local training): RF, HGB, the FLAG-X MLP (on CPU and on GPU) and the FLAG-X SOM
 trained on the minimal training sets of step 8, on a local machine without a scheduler (sequential). Mirrors the main
-benchmark (benchmark.py, step 7): same outer splits, 3 model seeds with the same model seeds, all test samples
-predicted in full, same output layout, so every local atom pairs with the step-7 atom of the same method x dataset x
-split x seed per test sample. Scores, the pairing with step 7 and all comparisons are computed later from the atoms
+benchmark (benchmark.py, step 7): same outer splits, one model seed (SEEDS: seed 0, the model seed of the step-7
+seed-0 atom), all test samples predicted in full, same output layout, so every local atom pairs with the step-7 atom of
+the same method x dataset x split x seed per test sample. Scores, the pairing with step 7 and all comparisons are computed later from the atoms
 (benchmark_local_eval.py, to be written).
 
 One atom = (method, dataset, outer split, seed): fit on the method's minimal cell (n_min training samples x ne_min
@@ -33,12 +33,14 @@ is added at run time (flagx MLPClassifier(device=...)); mlp_gpu fails without CU
 
 Commands:
     python benchmark_local.py manifest [--configs PATH] [--out DIR]
-        Writes the frozen atom list <out>/manifests/benchmark_local.csv (order method -> dataset -> split -> seed) and
+        Writes the frozen atom list <out>/manifests/benchmark_local.csv (order dataset -> method -> split -> seed) and
         prints the cells per method x dataset. Any env with numpy works. The columns are a superset of the step-7
         manifest (train_downsampling = null; the cell is in n_samples / n_events), so benchmark.atom_paths and
         benchmark_eval.py work on it unchanged (benchmark_local_eval.py).
-    python benchmark_local.py run <method> [<method> ...] [--out DIR] [--smoke]
-        Runs all atoms of the methods sequentially. Atoms with status 'ok' are skipped (OVERWRITE = False), started /
+    python benchmark_local.py run <method> [<method> ...] [--datasets D [D ...]] [--out DIR] [--smoke]
+        Runs all atoms of the methods sequentially, in manifest order (dataset -> method -> ..., so BLAST110 last).
+        --datasets: only these datasets (default: all), still in manifest order whatever order they are given in.
+        Ctrl-C / a crash leaves the current atom 'started'; the next run reruns it and skips the finished ones. Atoms with status 'ok' are skipped (OVERWRITE = False), started /
         failed ones are rerun. --smoke: first split and seed 0 of every dataset only, at most SMOKE['n_train'] training samples x SMOKE['n_events'] events,
         SMOKE['n_test'] test samples at SMOKE['test_frac'] of their events (requires --out).
     python benchmark_local.py status [--out DIR]
@@ -85,7 +87,10 @@ OVERWRITE = False  # False: atoms with status 'ok' are kept
 
 STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
 
-N_SEEDS = 3  # Model seeds 0..2, as step 7 (all methods here are stochastic)
+# Seeds of step 7 to run (step 7: 0..2). One seed only (user, 2026-12-07: run time on the laptop; the seed variance at
+# the minimal cell is covered by the sample order robustness trials). Seed 0: model seed = the step-7 seed-0 atom
+# (all 200 rf / hgb / mlp / som seed-0 atoms of step 7 ok, no train downsampling)
+SEEDS = [0]
 SAVE_LABELS = True  # Per-cell predicted labels per test sample
 SAVE_PROBA = True  # Per-cell probabilities (all methods here have them)
 
@@ -139,8 +144,10 @@ def write_manifest(out, configs_path):
     cells = minimal_cells(configs_path, STABLE)
     sizes = dict((d, tdr.sample_sizes(d)) for d in DATASETS)
     rows, index, report = [], 0, OrderedDict()
-    for method, (runner, _, _) in METHODS.items():
-        for dataset in DATASETS:
+    # Dataset outermost (config.DATASETS order, BLAST110 last), method inside: 'run' follows this order across the
+    # given methods, so the small datasets finish first for all methods
+    for dataset in DATASETS:
+        for method, (runner, _, _) in METHODS.items():
             if (runner, dataset) not in cells:
                 raise ValueError('{}: no entry for {} x {}'.format(configs_path, runner, dataset))
             cell = cells[(runner, dataset)]
@@ -150,7 +157,7 @@ def write_manifest(out, configs_path):
             for split in outer_splits(dataset):
                 train = load_split(dataset, 'split_{}'.format(split))['train']
                 cid, params, psource = tdr.frozen_params(runner, dataset, split)
-                for seed in range(N_SEEDS):
+                for seed in SEEDS:
                     order = sample_order(dataset, split, seed, train)
                     selected = order if ns == 'all' else order[:ns]
                     n_train = sum(sizes[dataset][s] if ne == 'all' else min(sizes[dataset][s], ne) for s in selected)
@@ -384,6 +391,8 @@ def main():
     p.add_argument('--out', default=OUT)
     p = sub.add_parser('run')
     p.add_argument('methods', nargs='+', choices=list(METHODS))
+    p.add_argument('--datasets', nargs='+', choices=DATASETS, default=DATASETS,
+                   help='only these datasets (default: all); always run in manifest order')
     p.add_argument('--out', default=OUT)
     p.add_argument('--smoke', action='store_true', help='tiny test run (requires --out)')
     p = sub.add_parser('status')
@@ -403,13 +412,12 @@ def main():
     if args.smoke and out == os.path.abspath(OUT):
         raise SystemExit('--smoke requires --out with a directory other than {}'.format(OUT))
     manifest = manifest_rows(out)
-    for method in args.methods:
-        for row in manifest:
-            if row['method'] != method:
-                continue
-            if args.smoke and (row['seed'] != '0' or int(row['split']) != min(outer_splits(row['dataset']))):
-                continue  # Smoke: first split, seed 0 of every dataset
-            run_atom(row, out, smoke=args.smoke)
+    for row in manifest:  # Manifest order: dataset -> method -> split -> seed
+        if row['method'] not in args.methods or row['dataset'] not in args.datasets:
+            continue
+        if args.smoke and (row['seed'] != '0' or int(row['split']) != min(outer_splits(row['dataset']))):
+            continue  # Smoke: first split, seed 0 of every dataset
+        run_atom(row, out, smoke=args.smoke)
 
 
 if __name__ == '__main__':

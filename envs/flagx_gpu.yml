@@ -5,7 +5,8 @@
 # Create (on the cluster frontend, no GPU needed):
 #   CONDA_OVERRIDE_CUDA=12.4 CONDA_CHANNEL_PRIORITY=strict conda env create -f envs/flagx_gpu.yml
 # Check on a GPU node: python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
-# Tested versions: not yet created (no GPU on the development server)
+# Tested versions: TinyGPU (RTX 2080 Ti) and the local laptop (RTX 500 Ada, 2026-12-07): python 3.12.16, flagx 0.2.1,
+#   pytorch 2.5.1 (cuda120 build, conda-forge), scikit-learn 1.9.1, numpy 2.5.4 (TinyGPU) / 2.5.5 (laptop)
 name: fx_flagx_gpu
 channels:
   - conda-forge
