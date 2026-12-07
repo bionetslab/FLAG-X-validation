@@ -1,87 +1,83 @@
 """
-Robustness of the minimal training set to the sample order (PLAN.md step 9,
-working_notes/sample_order_robustness_plan.md): many new sample orders (trials) with 1 .. n_min training samples at the
-events per sample of the step-8 minimal cell (n_min, ne_min) of every method x dataset. The eval gives the share of
-trials that pass the step-8 criterion at the minimal cell and the per-trial minimal number of samples.
+Robustness of the minimal training set to the sample order (PLAN.md step 9): the step-8 minimal cell (n_min training
+samples x ne_min events per sample) of every method x dataset is retrained in N_TRIALS new trials per outer split and
+order scheme. A trial draws a new sample order, new event subsets and a new model seed; the eval (next step) gives the
+distribution of the trial-level paired delta to the full-data model and the share of trials that pass the criterion.
 
-Mirrors training_data_requirements.py (step 8) on a smaller grid and imports its machinery (atom, lane worker, cutoffs,
-status); see its docstring for the execution details. The trials stand on their own: numbered from 0 with their own
-seeds, the step-8 trials are not reused.
+Order schemes:
+    random       a random permutation of the outer training samples; the first n_min are used.
+    round_robin  round-robin over strata (STRATA; a meta_samples.csv column): samples shuffled within each stratum,
+                 every round takes the next sample of each stratum with samples left, in a stratum order drawn anew
+                 per round. Balanced (equal counts per stratum while a stratum has samples left), not proportional
+                 to the stratum sizes. Datasets without strata (Flowcyt) are not run in this arm.
 
-Order schemes (one output root each, <out>/<scheme>/):
-    random      a random permutation of the outer training samples per trial (as step 8, new seeds).
-    stratified  round-robin over strata (STRATA; a meta_samples.csv column): the samples are shuffled within each
-                stratum; every round takes the next sample of each stratum that has samples left, in a random stratum
-                order drawn anew per round (so with n not a multiple of the number of strata, different strata are
-                left out). Datasets without strata (STRATA None: Flowcyt) are not run in this arm (it would only
-                repeat the random arm).
+Events: per training sample the first ne_min events of a class-stratified random event order
+(training_data_requirements.event_order), drawn anew per trial; a sample with fewer events is used completely. Test
+samples are predicted in full. Parameters as in step 8 (training_data_requirements.frozen_params: best config, SOM
+100 epochs). Seeds (all derive_seed('sor', scheme, ...)): sample order (dataset, split, trial), event order (dataset,
+split, trial, sample), join (dataset, split, trial, 'join'), model (method, dataset, split, trial). Order and events do
+not depend on the method, so the methods of a trial are paired.
 
-Atom = (method, dataset, outer split, trial, n_samples) with n_samples = 1 .. n_min (every integer; values > the
-split's training samples are dropped and resolved to n_samples = the split's training samples in the eval) and
-n_events = ne_min. Lane = (method, dataset, outer split, trial), order
-split -> dataset -> method -> trial, atoms small -> large. Method x dataset without a minimal cell or with
-n_min = 'all' are skipped (printed by 'manifest').
+Atom = method x dataset x scheme x outer split x trial. Task (one SLURM array index) = method x dataset x scheme x
+outer split x block of TRIALS_PER_TASK trials; tasks ordered dataset -> method -> scheme -> split -> block. The worker
+runs the atoms of its task one after the other: finished atoms (ok / failed) are skipped; an atom whose JSON is still
+'started' after MAX_ATTEMPTS attempts (job killed: OOM, node failure, time limit) is recorded as failed; a Python
+error fails only the atom. No time limit per atom; a task killed by the job time limit continues at its unfinished atom
+when resubmitted ('missing').
 
-Minimal cell: MINIMAL_CONFIGS (step-8 eval, minimal_configs.json: primary criterion), the pooled cell with or without
-the stability rule (STABLE; recorded in the manifest columns n_min and stable, read by the eval).
+Env: the env of the array (ARRAYS), e.g. fx_sklearn for 'sklearn_cpu'. Python 3.5-compatible.
 
-Env: the env of the array (training_data_requirements.ARRAYS), e.g. fx_sklearn for 'sklearn_cpu'. Python
-3.5-compatible.
+Usage (repo root):
+    python sample_order_robustness.py manifest [--out DIR]
+        Writes <out>/manifests/<array>.csv for every array (one row per atom, frozen) and the SLURM log directories,
+        and prints the number of tasks (must match --array in slurm_scripts/sor_<array>.sh).
+    python sample_order_robustness.py run <array> <task> [--smoke] [--out DIR]
+        Runs one task. --smoke: at most SMOKE samples / events for training, SMOKE test samples downsampled.
+    python sample_order_robustness.py missing <array> [--out DIR]
+        Tasks with unfinished atoms (exclude tasks still running or pending), as an sbatch command.
+    python sample_order_robustness.py status <array> [--out DIR]
+        Atom counts per status and method x dataset x scheme.
 
-Hyperparameters (D6): as step 8 (Imstat per outer split, the others consensus, incl. tdr.PARAM_OVERRIDES: SOM with
-n_epochs = 100), frozen into the manifest.
-
-Seeds (key = ('order_robust', scheme)): sample order derive_seed(*key, dataset, split, trial); event order per
-training sample derive_seed(*key, dataset, split, trial, sample) (nested over n_samples); join derive_seed(*key,
-dataset, split, trial, n_samples, n_events, 'join'); model derive_seed(*key, method, dataset, split, trial). The data
-seeds do not depend on the method, so all methods see the same training data.
-
-Commands (<scheme> = random | stratified):
-    python sample_order_robustness.py manifest <scheme> <array> [--out DIR] [--configs JSON]
-        Writes <out>/<scheme>/manifests/<array>.csv, creates the SLURM log dir, prints the number of lanes L.
-    python sample_order_robustness.py run <scheme> <array> [<lane> | all] [--out DIR] [--smoke] [--atom-limit S]
-                                      [--lane-limit S]
-    python sample_order_robustness.py atom <scheme> <array> <index> [--out DIR] [--smoke]
-    python sample_order_robustness.py status <scheme> <array> [--out DIR]
-    python sample_order_robustness.py missing <scheme> <array> [--out DIR]
-        As in training_data_requirements.py.
-
-Outputs (<out> = results/sample_order_robustness by default): <out>/<scheme>/ with the layout of step 8 (manifests/,
-atoms/, counts/, cutoffs/, logs/); the atom JSON also holds order_scheme. SLURM logs: <out>/logs/sor_<array>/.
+Outputs (<out> = results/sample_order_robustness), as steps 7 / 8 one JSON and one counts CSV per atom:
+manifests/<array>.csv; atoms/<method>/<dataset>/<scheme>/split_<k>/trial_<t>.json (status, attempt, seeds, training samples and events per class, params, resources,
+metadata); counts/<same>.csv (per test sample x class: n_true, n_pred, n_abstained, tp, fp, fn, tn, pred_<label>,
+pred_abstained); SLURM logs logs/sor_<array>/.
 """
-# TODO: before the run, estimate the lane time from pred_s in the step-8 atoms.csv (the full test-set prediction
-#  dominates, e.g. BLAST110) and set the SLURM --time / the lane split accordingly.
 
 import argparse
+import importlib
 import json
 import os
-import signal
 import sys
 import time
+import traceback
 from collections import OrderedDict
 
 import numpy as np
 
 import config
 import training_data_requirements as tdr
-from validation.core.data import load_meta_samples, load_split, outer_splits
-from validation.core.runs import now, save_csv
+from validation.core.data import load_meta_labels, load_meta_samples, load_sample, load_split, outer_splits
+from validation.core.evaluation import class_counts, confusion_counts
+from validation.core.preprocessing import preprocessor_state, shared_preprocessor
+from validation.core.resources import track_resources
+from validation.core.runs import index_ranges, n_threads, now, read_manifest, run_metadata, save_csv, save_json
+from validation.core.sampling import downsample_indices, join_samples
 from validation.core.seeding import derive_seed
 
 # ### Parameters #######################################################################################################
 DATASETS = config.DATASETS
 OUT = os.path.join(config.RESULTS, 'sample_order_robustness')
 MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval', 'minimal_configs.json')
-OVERWRITE = False  # False: finished atoms (JSON with a final status) are kept
+OVERWRITE = False  # False: an existing manifest is kept; finished atoms are always kept
 
-# TODO: decide after the real step-8 eval: minimal cell with the stability rule (True) or the naive minimum (False)
-STABLE = True
+STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
 
-N_TRIALS = 30  # TODO: final number of trials (30 for now)
+SCHEMES = ['random', 'round_robin']
+N_TRIALS = 100
+TRIALS_PER_TASK = 10  # Slowest task ~9 h (SOM BLAST110 P3, ~55 min per atom in step 8); --time per array in the scripts
 
-SCHEMES = ['random', 'stratified']
-
-# Strata of the stratified arm (meta_samples.csv column); None = no strata (dataset not run in the stratified arm)
+# Strata of the round_robin arm (meta_samples.csv column); None = dataset not run in this arm
 STRATA = {
     'imstat': 'lysis',
     'lt1': 'subtype', 'lt2': 'subtype', 'lt1b': 'subtype', 'lt2b': 'subtype',
@@ -90,47 +86,53 @@ STRATA = {
     'blast110_p4': 'sample_type',
 }
 
-# As step 8: methods, arrays, per-atom time limit, lane fallback time
-METHODS = tdr.METHODS
-ARRAYS = tdr.ARRAYS
-ATOM_TIME_LIMIT_S = tdr.ATOM_TIME_LIMIT_S
-LANE_TIME_LIMIT_S = tdr.LANE_TIME_LIMIT_S
+ARRAYS = tdr.ARRAYS  # sklearn_cpu (RF, HGB), flagx_cpu (SOM), flagx_gpu (MLP)
+
+MAX_ATTEMPTS = 2  # An atom still 'started' after this many runs (job killed each time) is recorded as failed
+
+SEED_TAG = 'sor'
+SMOKE = {'max_samples': 2, 'max_events': 1000, 'n_test': 2, 'test_frac': 0.01}
 ########################################################################################################################
 
-SEED_TAG = 'order_robust'
+FINAL = ('ok', 'failed')
 
 
-def seed_key(scheme):
-    return (SEED_TAG, scheme)
+# ### Names and paths ##################################################################################################
+
+def atom_stem(row):
+    return os.path.join(row['method'], row['dataset'], row['scheme'], 'split_{}'.format(row['split']),
+                        'trial_{}'.format(row['trial']))
 
 
-def scheme_out(out, scheme):
-    return os.path.join(out, scheme)
+def atom_paths(out, row):
+    stem = atom_stem(row)
+    return os.path.join(out, 'atoms', stem + '.json'), os.path.join(out, 'counts', stem + '.csv')
+
+
+def manifest_path(out, array):
+    return os.path.join(out, 'manifests', '{}.csv'.format(array))
+
+
+def load_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (IOError, OSError, ValueError):
+        return None
 
 
 # ### Sample orders ####################################################################################################
 
-def random_order(scheme, dataset, split, trial, train):
-    """Random permutation of the outer training samples."""
-    rng = np.random.RandomState(derive_seed(*(seed_key(scheme) + (dataset, split, trial))))
+def random_order(rng, train):
     return [train[i] for i in rng.permutation(len(train))]
 
 
-def stratified_order(scheme, dataset, split, trial, train):
-    """
-    Round-robin over the strata (STRATA[dataset]): samples shuffled within each stratum; per round the next sample of
-    every stratum with samples left, in a random stratum order drawn anew per round.
-    """
-    rng = np.random.RandomState(derive_seed(*(seed_key(scheme) + (dataset, split, trial))))
-    column = STRATA[dataset]
-    stratum = dict((r['sample'], r[column]) for r in load_meta_samples(dataset))
+def round_robin_order(rng, dataset, train):
+    stratum = dict((r['sample'], r[STRATA[dataset]]) for r in load_meta_samples(dataset))
     groups = OrderedDict()
-    for s in train:  # Split file order; strata sorted by name below, so the result does not depend on dict order
+    for s in train:
         groups.setdefault(stratum[s], []).append(s)
-    queues = []
-    for k in sorted(groups):
-        g = groups[k]
-        queues.append([g[i] for i in rng.permutation(len(g))])
+    queues = [random_order(rng, groups[k]) for k in sorted(groups)]  # Sorted: independent of the split file order
     order = []
     while any(queues):
         active = [q for q in queues if q]
@@ -139,10 +141,11 @@ def stratified_order(scheme, dataset, split, trial, train):
     return order
 
 
-def lane_order(scheme, dataset, split, trial, train):
+def sample_order(scheme, dataset, split, trial, train):
+    rng = np.random.RandomState(derive_seed(SEED_TAG, scheme, dataset, split, trial))
     if scheme == 'random':
-        return random_order(scheme, dataset, split, trial, train)
-    return stratified_order(scheme, dataset, split, trial, train)
+        return random_order(rng, train)
+    return round_robin_order(rng, dataset, train)
 
 
 def scheme_datasets(scheme):
@@ -151,144 +154,275 @@ def scheme_datasets(scheme):
 
 # ### Manifest #########################################################################################################
 
-def minimal_cells(path, stable):
-    """{(method, dataset): (n_samples, n_events)} of the pooled minimal cell (primary criterion), None if not found."""
-    with open(path) as f:
+MANIFEST_COLS = ['task', 'atom_id', 'method', 'dataset', 'scheme', 'split', 'trial', 'n_samples', 'n_events',
+                 'stable', 'config_id', 'param_source', 'params']
+
+
+def minimal_cells():
+    """{(method, dataset): (n_samples, n_events) or None} of the pooled step-8 minimal cell."""
+    with open(MINIMAL_CONFIGS) as f:
         res = json.load(f)
-    key = 'stable' if stable else 'unstable'
+    key = 'stable' if STABLE else 'unstable'
+    print('minimal cells: {} (criterion {}, delta {}, order {}, {})'.format(
+        MINIMAL_CONFIGS, res['criterion'], res['delta'], res['order'], key))
     cells = {}
     for method, by_ds in res['methods'].items():
         for dataset, entry in by_ds.items():
             c = entry[key]['pooled']
             cells[(method, dataset)] = None if c is None else (c['n_samples'], c['n_events'])
-    print('minimal cells: {} (criterion {}, delta {}, order {}, {})'.format(
-        path, res['criterion'], res['delta'], res['order'], key))
     return cells
 
 
-def write_manifest(scheme, array, out, configs_path):
-    methods = tdr.methods_of(array)
-    datasets = scheme_datasets(scheme)
-    cells = minimal_cells(configs_path, STABLE)
-    sizes = dict((d, tdr.sample_sizes(d)) for d in datasets)
-    skipped = OrderedDict()
-    for dataset in datasets:
-        for method in methods:
+def write_manifest(array, out, cells):
+    path = manifest_path(out, array)
+    if os.path.exists(path) and not OVERWRITE:
+        print('{}: exists, kept (OVERWRITE = False)'.format(path))
+        return read_manifest(path)
+    rows, task = [], 0
+    for dataset in DATASETS:
+        for method in tdr.methods_of(array):
             c = cells.get((method, dataset))
             if c is None or str(c[0]) == 'all':
-                skipped[(method, dataset)] = 'no minimal cell' if c is None else 'n_min = all'
-    rows, index, lane = [], 0, 0
-    # Lane order: split -> dataset -> method -> trial (fold 0 first); atoms small -> large within a lane
-    for split in range(max(max(outer_splits(d)) for d in datasets) + 1):
-        for dataset in datasets:
-            if split not in outer_splits(dataset):
+                print('skipped {} {}: {}'.format(method, dataset, 'no minimal cell' if c is None else 'n_min = all'))
                 continue
-            train = load_split(dataset, 'split_{}'.format(split))['train']
-            for method in methods:
-                if (method, dataset) in skipped:
+            for scheme in SCHEMES:
+                if dataset not in scheme_datasets(scheme):
                     continue
-                n_min, ne = cells[(method, dataset)]
-                ne = tdr.size_value(ne)
-                cid, params, source = tdr.frozen_params(method, dataset, split)  # Incl. tdr.PARAM_OVERRIDES
-                for trial in range(N_TRIALS):
-                    order = lane_order(scheme, dataset, split, trial, train)
-                    for ns in range(1, int(n_min) + 1):
-                        if ns > len(order):
-                            break  # n_samples > training samples: resolved to n_samples = len(order) in the eval
-                        n_train = sum(sizes[dataset][s] if ne == 'all' else min(sizes[dataset][s], ne)
-                                      for s in order[:ns])
-                        rows.append([index, lane, tdr.atom_id(method, dataset, split, trial, ns, ne), method, dataset,
-                                     split, trial, ns, ne, len(train), n_train, cid, source,
-                                     json.dumps(params, sort_keys=True), scheme, n_min, STABLE])
-                        index += 1
-                    lane += 1
-    path = os.path.join(scheme_out(out, scheme), 'manifests', array + '.csv')
-    save_csv(path, ['index', 'lane', 'atom_id', 'method', 'dataset', 'split', 'trial', 'n_samples', 'n_events',
-                    'n_train_samples_split', 'n_train_events', 'config_id', 'param_source', 'params', 'order_scheme',
-                    'n_min', 'stable'], rows)
-    log_dir = os.path.join(out, 'logs', 'sor_' + array)  # --output of the SLURM script; must exist at submission
-    if not os.path.isdir(log_dir):
-        os.makedirs(log_dir)
-    for (method, dataset), why in skipped.items():
-        print('skipped {} {}: {}'.format(method, dataset, why))
-    print('{} {}: {} lanes, {} atoms ({}), manifest {}'.format(scheme, array, lane, len(rows), ', '.join(
-        '{} {}'.format(m, sum(1 for r in rows if r[3] == m)) for m in methods), path))
-    print('SLURM: --array=0-{}'.format(lane - 1))
+                for split in outer_splits(dataset):
+                    cid, params, source = tdr.frozen_params(method, dataset, split)
+                    for start in range(0, N_TRIALS, TRIALS_PER_TASK):
+                        for trial in range(start, min(start + TRIALS_PER_TASK, N_TRIALS)):
+                            row = OrderedDict([
+                                ('task', task), ('atom_id', None), ('method', method), ('dataset', dataset),
+                                ('scheme', scheme), ('split', split), ('trial', trial), ('n_samples', c[0]),
+                                ('n_events', c[1]), ('stable', STABLE), ('config_id', cid),
+                                ('param_source', source), ('params', json.dumps(params, sort_keys=True))])
+                            row['atom_id'] = atom_stem(row).replace(os.sep, '__')
+                            rows.append(row)
+                        task += 1
+    save_csv(path, MANIFEST_COLS, [[r[k] for k in MANIFEST_COLS] for r in rows])
+    print('{}: {} atoms, {} tasks'.format(path, len(rows), task))
+    return read_manifest(path)
 
 
-# ### Main #############################################################################################################
+def tasks_of(manifest):
+    tasks = OrderedDict()
+    for r in manifest:
+        tasks.setdefault(int(r['task']), []).append(r)
+    return tasks
+
+
+def sbatch_command(array, ids):
+    submit = 'sbatch.tinygpu' if ARRAYS[array][1] == 'gpu' else 'sbatch'
+    return '{} --array={} slurm_scripts/sor_{}.sh'.format(submit, index_ranges(ids), array)
+
+
+# ### Atom #############################################################################################################
+
+def run_atom(array, row, out, attempt, smoke=False):
+    env, device, _ = ARRAYS[array]
+    method, dataset, scheme = row['method'], row['dataset'], row['scheme']
+    split, trial = int(row['split']), int(row['trial'])
+    ns, ne = int(row['n_samples']), row['n_events']
+    ne = 'all' if ne == 'all' else int(ne)
+    params = json.loads(row['params'])
+    json_path, counts_path = atom_paths(out, row)
+    column = 'split_{}'.format(split)
+    info = OrderedDict([
+        ('atom_id', row['atom_id']), ('method', method), ('array', array), ('env', env), ('device', device),
+        ('dataset', dataset), ('scheme', scheme), ('split', split), ('trial', trial), ('n_samples', ns),
+        ('n_events', ne), ('stable', row['stable'] == 'True'), ('split_column', column),
+        ('config_id', row['config_id']), ('param_source', row['param_source']), ('params', params),
+        ('status', 'started'), ('phase', 'fit'), ('attempt', attempt), ('error', None), ('smoke', smoke),
+        ('seeds', OrderedDict([
+            ('order', derive_seed(SEED_TAG, scheme, dataset, split, trial)),
+            ('events', 'derive_seed({!r}, {!r}, dataset, split, trial, sample)'.format(SEED_TAG, scheme)),
+            ('join', derive_seed(SEED_TAG, scheme, dataset, split, trial, 'join')),
+            ('model', derive_seed(SEED_TAG, scheme, method, dataset, split, trial))])),
+        ('start', now()), ('end', None),
+    ])
+    save_json(json_path, info)
+    print('{} start {} (attempt {})'.format(now(), row['atom_id'], attempt))
+    sys.stdout.flush()
+
+    try:
+        runner = importlib.import_module('validation.runners.' + method)
+        info['metadata'] = run_metadata(runner.MODULES)
+        if info['metadata']['conda_env'] != env:
+            print('WARNING: running in env {!r}, array {!r} expects {!r}'.format(
+                info['metadata']['conda_env'], array, env))
+        threads = n_threads()
+        gpu = device == 'gpu'
+
+        roles = load_split(dataset, column)
+        order = sample_order(scheme, dataset, split, trial, roles['train'])
+        n_use = min(ns, SMOKE['max_samples']) if smoke else ns
+        train = order[:n_use]
+        test = roles['test'][:SMOKE['n_test']] if smoke else roles['test']
+        labels_meta = load_meta_labels(dataset)
+        labels = [r['label'] for r in labels_meta]
+        info.update([('n_train_available', len(order)), ('train_samples', train), ('test_samples', test),
+                     ('labels', labels_meta)])
+
+        # Training data: first ne events of a stratified per-sample event order (memory-mapped, only the selected
+        # rows are read), joined and shuffled
+        cap = ne if not smoke else (SMOKE['max_events'] if ne == 'all' else min(ne, SMOKE['max_events']))
+        Xs, ys, n_sample, n_sample_class = [], [], OrderedDict(), OrderedDict()
+        for s in train:
+            X, y = load_sample(dataset, s, mmap=True)
+            y = np.asarray(y)
+            n_sample[s] = int(y.shape[0])
+            if cap == 'all':
+                X = np.asarray(X)
+            else:
+                seed = derive_seed(SEED_TAG, scheme, dataset, split, trial, s)
+                idx = np.sort(tdr.event_order(y, seed, stratified=True)[:cap])
+                X, y = np.asarray(X[idx]), y[idx]
+            n_sample_class[s] = OrderedDict((str(l), int(np.sum(y == l))) for l in labels)
+            Xs.append(X)
+            ys.append(y)
+        X, y, sample_ids = join_samples(Xs, ys, train, shuffle=True, seed=info['seeds']['join'])
+        del Xs, ys
+        info['n_train_events_sample'] = n_sample  # Before downsampling
+        info['n_train_events'] = int(y.shape[0])
+        info['n_train_events_per_class'] = OrderedDict((str(l), int(np.sum(y == l))) for l in labels)
+        info['n_train_events_sample_per_class'] = n_sample_class
+
+        arm = runner.input_arm(params)
+        info.update([('input_arm', arm), ('n_threads', threads)])
+        pre = shared_preprocessor(dataset, arm)
+        with track_resources(gpu=gpu) as res_fit:
+            Xt = pre.fit_transform(X)
+            model = runner.build(params, info['seeds']['model'], dataset, threads)
+            model = runner.fit(model, Xt, y, sample_ids)
+        if hasattr(runner, 'fit_info'):
+            info['fit_info'] = runner.fit_info(model)
+        del X, Xt, y, sample_ids
+        info['preprocessor'] = preprocessor_state(pre)
+        res_pred = OrderedDict()
+        info.update([('phase', 'predict'), ('resources', OrderedDict([('fit', res_fit), ('predict', res_pred)]))])
+        save_json(json_path, info)
+        print('{} fit done ({:.1f} s)'.format(now(), res_fit['wall_s']))
+        sys.stdout.flush()
+
+        header = (['method', 'dataset', 'scheme', 'split', 'trial', 'n_samples', 'n_events', 'config_id', 'sample',
+                   'n_events_sample', 'n_events_used', 'label', 'n_true', 'n_pred', 'n_abstained', 'tp', 'fp', 'fn',
+                   'tn'] + ['pred_{}'.format(l) for l in labels] + ['pred_abstained'])
+        rows = []
+        for s in test:
+            Xv, yv = load_sample(dataset, s)
+            n_events_sample = int(yv.shape[0])
+            if smoke:
+                idx = downsample_indices(yv, frac=SMOKE['test_frac'], stratified=True,
+                                         seed=derive_seed(SEED_TAG, 'smoke', dataset, split, s))
+                Xv, yv = Xv[idx], yv[idx]
+            with track_resources(gpu=gpu) as r:
+                y_pred, _ = runner.predict(model, pre.transform(Xv), proba=False)
+            res_pred[s] = r
+            cm = confusion_counts(yv, y_pred, labels)
+            cc = class_counts(cm)
+            for i, l in enumerate(labels):
+                rows.append([method, dataset, scheme, split, trial, ns, ne, row['config_id'], s, n_events_sample,
+                             int(yv.shape[0]), l]
+                            + [int(cc[k][i]) for k in ('n_true', 'n_pred', 'n_abstained', 'tp', 'fp', 'fn', 'tn')]
+                            + [int(v) for v in cm[i]])
+        save_csv(counts_path, header, rows)
+        info.update([('status', 'ok'), ('phase', 'done'), ('n_test_done', len(res_pred))])
+    except Exception:
+        info['status'] = 'failed'
+        info['error'] = traceback.format_exc()
+        print(info['error'])
+    info['end'] = now()
+    save_json(json_path, info)  # Written last: status ok only after the counts exist
+    print('{} {} {}'.format(now(), info['status'], row['atom_id']))
+    sys.stdout.flush()
+
+
+# ### Worker ###########################################################################################################
+
+def run_task(array, task, out, smoke):
+    rows = tasks_of(read_manifest(manifest_path(out, array))).get(task)
+    if rows is None:
+        sys.exit('task {} not in the {} manifest'.format(task, array))
+    t0 = time.time()
+    for row in rows:
+        json_path, _ = atom_paths(out, row)
+        prev = load_json(json_path)
+        if prev is not None and prev.get('status') in FINAL:
+            print('{} skip {} ({})'.format(now(), row['atom_id'], prev['status']))
+            continue
+        attempt = 1 if prev is None else int(prev.get('attempt', 1)) + 1
+        if attempt > MAX_ATTEMPTS:
+            prev.update([('status', 'failed'), ('end', now()),
+                         ('error', 'killed in {} attempts (OOM, node failure or time limit; see the SLURM logs), '
+                                   'last phase {}'.format(MAX_ATTEMPTS, prev.get('phase')))])
+            save_json(json_path, prev)
+            print('{} failed {}: killed in {} attempts'.format(now(), row['atom_id'], MAX_ATTEMPTS))
+            continue
+        run_atom(array, row, out, attempt, smoke)
+    print('{} task {} done ({:.0f} s)'.format(now(), task, time.time() - t0))
+
+
+def atom_status(out, row):
+    info = load_json(atom_paths(out, row)[0])
+    return 'open' if info is None else info.get('status', 'open')
+
+
+def print_missing(array, out):
+    open_tasks = [t for t, rows in tasks_of(read_manifest(manifest_path(out, array))).items()
+                  if any(atom_status(out, r) not in FINAL for r in rows)]
+    if not open_tasks:
+        print('{}: all tasks finished'.format(array))
+        return
+    print('{}: {} tasks with unfinished atoms (exclude tasks still running or pending):'.format(array, len(open_tasks)))
+    print(sbatch_command(array, open_tasks))
+
+
+def print_status(array, out):
+    counts, total = OrderedDict(), OrderedDict()
+    for r in read_manifest(manifest_path(out, array)):
+        st = atom_status(out, r)
+        key = (r['method'], r['dataset'], r['scheme'])
+        counts.setdefault(key, OrderedDict())
+        counts[key][st] = counts[key].get(st, 0) + 1
+        total[st] = total.get(st, 0) + 1
+    for (m, d, s), c in counts.items():
+        print('{:5s} {:12s} {:12s} {}'.format(m, d, s, ', '.join('{} {}'.format(k, v) for k, v in sorted(c.items()))))
+    print('total: {}'.format(', '.join('{} {}'.format(k, v) for k, v in sorted(total.items()))))
+
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest='command')
-    for cmd in ('manifest', 'run', 'atom', 'status', 'missing'):
-        p = sub.add_parser(cmd)
-        p.add_argument('scheme', choices=SCHEMES)
-        p.add_argument('array', choices=list(ARRAYS))
-        p.add_argument('--out', default=OUT, help='output root (default results/sample_order_robustness)')
-        if cmd == 'manifest':
-            p.add_argument('--configs', default=MINIMAL_CONFIGS, help='minimal_configs.json of the step-8 eval')
-        if cmd == 'run':
-            p.add_argument('lane', nargs='?', default=None, help="lane index, 'all', default $SLURM_ARRAY_TASK_ID")
-            p.add_argument('--atom-limit', type=float, default=None, help='seconds per atom (tests, requires --out)')
-            p.add_argument('--lane-limit', type=float, default=None, help='seconds per lane (tests, requires --out)')
-        if cmd == 'atom':
-            p.add_argument('index', type=int, help='atom index (manifest row)')
-        if cmd in ('run', 'atom'):
-            p.add_argument('--smoke', action='store_true', help='tiny test run (requires --out)')
-    args = ap.parse_args()
-    if args.command is None:
-        ap.error('give a command')
+    p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    sub = p.add_subparsers(dest='cmd')
+    sp = sub.add_parser('manifest')
+    sp.add_argument('--out', default=OUT)
+    sp = sub.add_parser('run')
+    sp.add_argument('array', choices=list(ARRAYS))
+    sp.add_argument('task', type=int)
+    sp.add_argument('--smoke', action='store_true')
+    sp.add_argument('--out', default=OUT)
+    for name in ('missing', 'status'):
+        sp = sub.add_parser(name)
+        sp.add_argument('array', choices=list(ARRAYS))
+        sp.add_argument('--out', default=OUT)
+    args = p.parse_args()
 
-    out = os.path.abspath(args.out)
-    sout = scheme_out(out, args.scheme)
-    if args.command == 'manifest':
-        write_manifest(args.scheme, args.array, out, args.configs)
-        return
-    if args.command == 'status':
-        tdr.print_status(args.array, sout)
-        return
-    if args.command == 'missing':
-        tdr.print_missing(args.array, sout)
-        return
-
-    scratch_only = args.smoke or getattr(args, 'atom_limit', None) is not None or \
-        getattr(args, 'lane_limit', None) is not None
-    if scratch_only and out == os.path.abspath(OUT):
-        raise SystemExit('--smoke / --atom-limit / --lane-limit require --out with a directory other than {}'.format(
-            OUT))
-    manifest = tdr.manifest_rows(args.array, sout)
-    if args.command == 'atom':
-        row = manifest[args.index]
-        split, trial = int(row['split']), int(row['trial'])
-        train = load_split(row['dataset'], 'split_{}'.format(split))['train']
-        order = lane_order(args.scheme, row['dataset'], split, trial, train)
-        tdr.run_atom(args.array, row, sout, smoke=args.smoke, order=order, seed_key=seed_key(args.scheme),
-                     order_scheme=args.scheme)
-        return
-
-    # Worker: SIGTERM (e.g. scancel) -> SystemExit, so the running child's process group is killed in run_child
-    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
-    lane = args.lane if args.lane is not None else os.environ.get('SLURM_ARRAY_TASK_ID')
-    if lane is None:
-        raise SystemExit("give a lane index or 'all' (or set SLURM_ARRAY_TASK_ID)")
-    by_lane = tdr.lanes(manifest)
-    selected = list(by_lane) if lane == 'all' else [int(lane)]
-    atom_limit = args.atom_limit if args.atom_limit is not None else ATOM_TIME_LIMIT_S
-    atom_cmd = [sys.executable, os.path.abspath(__file__), 'atom', args.scheme, args.array, '--out', out]
-    # Deadline: --lane-limit (tests) per lane; under SLURM the end of the job (shared by all selected lanes);
-    # otherwise LANE_TIME_LIMIT_S per lane
-    left = None if args.lane_limit is not None else tdr.slurm_time_left()
-    if left is not None:
-        job_end = time.time() + left
-        print('{} SLURM job {}: {:.2f} h left'.format(now(), os.environ.get('SLURM_JOB_ID'), left / 3600.))
-    for l in selected:
-        if left is not None:
-            deadline = job_end
-        else:
-            deadline = time.time() + (args.lane_limit if args.lane_limit is not None else LANE_TIME_LIMIT_S)
-        tdr.run_lane(args.array, by_lane[l], sout, args.smoke, atom_limit, deadline, atom_cmd=atom_cmd,
-                     overwrite=OVERWRITE)
+    if args.cmd == 'manifest':
+        cells = minimal_cells()
+        for array in ARRAYS:
+            logs = os.path.join(args.out, 'logs', 'sor_' + array)  # SLURM does not create the log directory
+            if not os.path.isdir(logs):
+                os.makedirs(logs)
+            n_tasks = len(tasks_of(write_manifest(array, args.out, cells)))
+            print('  ' + sbatch_command(array, list(range(n_tasks))))
+    elif args.cmd == 'run':
+        run_task(args.array, args.task, args.out, args.smoke)
+    elif args.cmd == 'missing':
+        print_missing(args.array, args.out)
+    elif args.cmd == 'status':
+        print_status(args.array, args.out)
+    else:
+        p.print_help()
 
 
 if __name__ == '__main__':

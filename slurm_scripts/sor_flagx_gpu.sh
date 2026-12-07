@@ -1,21 +1,22 @@
 #!/bin/bash -l
-# Sample order robustness (PLAN.md step 9, working_notes/sample_order_robustness_plan.md); copy of tdr_flagx_gpu.sh.
-# One array task = one lane (method x dataset x outer split x trial); the lane worker runs its atoms small -> large,
-# each with a per-atom time limit (ATOM_TIME_LIMIT_S), and stops before the job's time limit is reached.
-# The order scheme (random | stratified) is the first argument; the lane count differs per scheme, so pass --array.
-# TODO: set --time from the lane time estimate before the run (sample_order_robustness.py, TODO below the docstring).
-# First, run
-#   python sample_order_robustness.py manifest <scheme> flagx_gpu     # prints the number of lanes L; --array must be 0-<L-1>
+# Sample order robustness (PLAN.md step 9, sample_order_robustness.py), array flagx_gpu.
+# One array task = method x dataset x scheme x outer split x block of trials (TRIALS_PER_TASK atoms), run one after
+# the other; finished atoms are skipped, so unfinished tasks are simply resubmitted.
+# First, run once (all arrays):
+#   python sample_order_robustness.py manifest       # manifests + log directories; prints the task counts
 # Then, submit from the repo root on tinyx (see slurm_scripts/README.md):
-#   sbatch.tinygpu --array=0-<L-1> slurm_scripts/sor_flagx_gpu.sh <scheme>
-# --time / --time-min: SLURM may start a task with any limit between 2 h and 24 h (backfill gaps); the worker reads
-# its job's time left from squeue, so no constant has to match (per-atom limit ATOM_TIME_LIMIT_S = 1 h).
-# RTX 2080 Ti only (partition work; see the working note); the methods use 4 threads, as on Woody.
+#   sbatch.tinygpu slurm_scripts/sor_flagx_gpu.sh       # whole array (--array below)
+# Resubmission of unfinished tasks (--array on the command line overrides the default):
+#   python sample_order_robustness.py missing flagx_gpu
+# RTX 2080 Ti only (as step 8); the methods use 4 threads, as on Woody.
+# --time: worst-case task 8.9 h (10 x the slowest step-8 atom at the minimal cell: MLP BLAST110 P2); a task killed by
+# the limit continues at its open atom when resubmitted
+# --array: 950 tasks (TRIALS_PER_TASK = 10, N_TRIALS = 100); check against the manifest output
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gres=gpu:rtx2080ti:1
-#SBATCH --time=24:00:00
-#SBATCH --time-min=02:00:00
+#SBATCH --time=12:00:00
+#SBATCH --array=0-949
 #SBATCH --job-name=sor_flagx_gpu
 #SBATCH --output=results/sample_order_robustness/logs/%x/%A_%a.out
 #SBATCH --export=NONE
@@ -34,5 +35,4 @@ export PYTHONUNBUFFERED=1
 
 cd "$SLURM_SUBMIT_DIR"
 
-SCHEME=${1:?give the order scheme: random | stratified}
-python sample_order_robustness.py run "$SCHEME" flagx_gpu "$SLURM_ARRAY_TASK_ID"
+python sample_order_robustness.py run flagx_gpu "$SLURM_ARRAY_TASK_ID"
