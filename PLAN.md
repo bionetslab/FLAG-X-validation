@@ -115,6 +115,9 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - Grid values and `STABLE` (True, stability rule) set 2026-12-07; next: manifests, pilot, full run.
   - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
   - [ ] Run (after the step-8 eval; pilot first); figure script.
+- δ confirmation / motivation: `self_inferiority.py` + `plot_self_inferiority.py` (2026-12-08, `DONE.md`). The prespecified δ = 0.02 checked against the retraining noise of step 7 (each seed pair of a method vs itself, paired patient-bootstrap CI): 118 / 120 seed pairs of RF / HGB / MLP / SOM non-inferior in both orders (exceptions: MLP Flowcyt, min ci_low −0.023); supplementary figure `figures/self_inferiority/ci_pairs.pdf`.
+  - [x] Script, summary tables and figure (2026-12-08, `DONE.md`).
+  - [ ] Methods sentence and figure caption in the manuscript.
 - probabilistic predictions / abstention behaviour: the probabilities are saved by the local run (`benchmark_local.py`, `predictions/` npz with `proba`), no extra training run needed,
 - class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without).
 
