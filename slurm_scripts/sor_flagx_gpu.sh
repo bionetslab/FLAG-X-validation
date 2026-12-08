@@ -8,13 +8,15 @@
 #   sbatch.tinygpu slurm_scripts/sor_flagx_gpu.sh       # whole array (--array below)
 # Resubmission of unfinished tasks (--array on the command line overrides the default):
 #   python sample_order_robustness.py missing flagx_gpu
-# RTX 2080 Ti only (as step 8); the methods use 4 threads, as on Woody.
+# Any GPU of the partitions work (RTX 2080 Ti / RTX 3080) and v100 (timings are not evaluated in this step; the GPU
+# type is recorded per atom); the methods use 4 threads, as on Woody.
 # --time: worst-case task 8.9 h (10 x the slowest step-8 atom at the minimal cell: MLP BLAST110 P2); a task killed by
 # the limit continues at its open atom when resubmitted
 # --array: 950 tasks (TRIALS_PER_TASK = 10, N_TRIALS = 100); check against the manifest output
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --gres=gpu:rtx2080ti:1
+#SBATCH --gres=gpu:1
+#SBATCH --partition=work,v100
 #SBATCH --time=12:00:00
 #SBATCH --array=0-949
 #SBATCH --job-name=sor_flagx_gpu
