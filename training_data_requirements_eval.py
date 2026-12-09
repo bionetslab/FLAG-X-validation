@@ -49,6 +49,12 @@ Orders: 'greedy' (smallest (n_samples, n_events), 'all' = largest) and 'joint' (
 scope's lanes, ties greedy). stable = True additionally requires every eligible cell with larger n_samples and the same
 n_events to pass. Minimal cell = first eligible passing cell in that order.
 
+Exact delta thresholds: the CIs do not depend on delta, so every cell has a critical margin delta_crit: it passes
+'noninf' iff delta > delta_crit. Without the stability rule delta_crit = -ci_low; with it the max of -ci_low over the
+cell and every eligible cell with larger n_samples and the same n_events (inf if one of them has no CI; NaN for cells
+that are not eligible). The minimal cell over delta is therefore a step function with its steps at delta_crit values
+(delta_steps.csv); minimal.csv evaluates it on the grid DELTAS.
+
 Outputs (<out>):
     atoms.csv   one row per manifest atom: atom_id, method, dataset, split, trial, n_samples, n_events,
                 n_train_events (manifest), status (ok / failed / timeout / oom / skipped / started / missing), phase,
@@ -74,7 +80,12 @@ Outputs (<out>):
                 (lanes ok and in budget), eligible, n_train_events_mean / _min / _max (over the lanes), n_test (samples
                 with a defined d), n_test_total, mean_score, mean_baseline, mean_d, sd_d, ci_low, ci_high (CI of mean
                 d), base_ci_low, base_ci_high (CI of the mean baseline over the same samples), score_ci_low,
-                score_ci_high (CI of the mean score; same resamples).
+                score_ci_high (CI of the mean score; same resamples), delta_crit, delta_crit_stable (exact
+                thresholds, see above; added to an existing curves.csv if missing).
+    delta_steps.csv  the exact minimal cell over delta: one row per method x dataset x order x stable x scope x step:
+                delta_low, delta_high, n_samples, n_events, n_train_events_mean, mean_d, ci_low: the cell is the
+                minimal cell for delta_low < delta <= delta_high (steps contiguous, ascending delta; the last one has
+                delta_high = inf; for delta <= the first delta_low no cell passes).
     minimal.csv one row per method x dataset x criterion x delta x order x stable x scope: found, n_samples,
                 n_events, n_train_events_mean, mean_d, ci_low, ci_high, mean_score, mean_baseline, n_test.
     crossfit.csv one row per method x dataset x criterion x delta x order x stable x fold (0..K-1, then 'all'):
@@ -551,6 +562,92 @@ def minimal_cell(curve, ok, order, stable):
     return keys[0]
 
 
+def delta_crit(curve, stable):
+    """
+    Critical margin per row of curve (one method x dataset x scope): the cell passes 'noninf' (incl. the stability
+    rule if stable) iff delta > delta_crit; NaN for cells that are not eligible, inf if a required cell has no CI.
+    Consistent with passes / minimal_cell.
+    Formula: delta_crit(c) = -ci_low(c); delta_crit_stable(c) = max of -ci_low(c') over c' = c and every eligible c'
+    with n_events(c') = n_events(c) and n_samples(c') > n_samples(c) (the worst bound, not the largest cell's).
+    Background and example: working_notes/training_data_requirements_eval_plan.md, Method, 'Exact delta thresholds'.
+    """
+    elig = curve['eligible'].to_numpy().astype(bool)
+    ns = np.array([size_key(v) for v in curve['n_samples']])
+    ne = np.array([size_key(v) for v in curve['n_events']])
+    crit = -curve['ci_low'].to_numpy(dtype=float)
+    crit[np.isnan(crit)] = np.inf
+    out = np.full(len(curve), np.nan)
+    for i in np.flatnonzero(elig):
+        req = elig & (ne == ne[i]) & (ns > ns[i]) if stable else np.zeros(len(curve), dtype=bool)
+        req[i] = True
+        out[i] = crit[req].max()
+    return out
+
+
+def add_delta_crit(curves):
+    """curves with the columns delta_crit and delta_crit_stable (per method x dataset x scope)."""
+    curves = curves.copy()
+    for col, stable in (('delta_crit', False), ('delta_crit_stable', True)):
+        curves[col] = np.nan
+        for _, c in curves.groupby(['method', 'dataset', 'scope'], sort=False):
+            curves.loc[c.index, col] = delta_crit(c.reset_index(drop=True), stable)
+    return curves
+
+
+def order_index(curve, order):
+    """Indices of the eligible rows of curve in the order of the minimal cell (as minimal_cell)."""
+    ns = np.array([size_key(v) for v in curve['n_samples']])
+    ne = np.array([size_key(v) for v in curve['n_events']])
+    nt = curve['n_train_events_mean'].to_numpy()
+    idx = np.flatnonzero(curve['eligible'].to_numpy().astype(bool))
+    if order == 'greedy':
+        return sorted(idx, key=lambda i: (ns[i], ne[i]))
+    return sorted(idx, key=lambda i: (nt[i], ns[i], ne[i]))
+
+
+def delta_steps(curve, order, stable):
+    """
+    [(delta_low, delta_high, index)] ascending: row index of curve is the minimal cell for delta_low < delta <=
+    delta_high. Walks the order: a cell is minimal where its delta_crit is below that of every earlier cell.
+    """
+    crit = curve['delta_crit_stable' if stable else 'delta_crit'].to_numpy(dtype=float)
+    steps, upper = [], np.inf
+    for i in order_index(curve, order):
+        if crit[i] < upper:
+            steps.append((float(crit[i]), float(upper), i))
+            upper = crit[i]
+    return steps[::-1]
+
+
+def delta_step_table(curves):
+    """One row per method x dataset x order x stable x scope x step (columns: module docstring)."""
+    rows = []
+    for (method, dataset, scope), c in curves.groupby(['method', 'dataset', 'scope'], sort=False):
+        c = c.reset_index(drop=True)
+        for order in ORDERS:
+            for stable in (False, True):
+                for lo, hi, i in delta_steps(c, order, stable):
+                    row = OrderedDict([('method', method), ('dataset', dataset), ('order', order),
+                                       ('stable', stable), ('scope', scope), ('delta_low', lo), ('delta_high', hi)])
+                    for col in CELL + ['n_train_events_mean', 'mean_d', 'ci_low']:
+                        row[col] = c.loc[i, col]
+                    rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def check_delta_steps(steps, minimal):
+    """The step function gives the minimal cell of minimal.csv at every delta of the grid (else ValueError)."""
+    m = minimal[minimal['criterion'] == 'noninf']
+    st = dict((k, g) for k, g in steps.groupby(['method', 'dataset', 'order', 'stable', 'scope'], sort=False))
+    for r in m.itertuples(index=False):
+        g = st.get((r.method, r.dataset, r.order, bool(r.stable), r.scope))
+        hit = None if g is None else g[(g['delta_low'] < r.delta) & (r.delta <= g['delta_high'])]
+        cell = (hit.iloc[0]['n_samples'], hit.iloc[0]['n_events']) if hit is not None and len(hit) else None
+        expected = (r.n_samples, r.n_events) if r.found else None
+        if cell != expected:
+            raise ValueError('delta steps != minimal.csv: {} -> {} vs {}'.format(r, cell, expected))
+
+
 def minimal_table(curves):
     """One row per method x dataset x criterion x delta x order x stable x scope (columns: module docstring)."""
     rows = []
@@ -726,6 +823,8 @@ def main(in_dir, baseline_dir, out_dir):
     else:
         curves = pd.concat([curve_table(d, lanes[d], samples[samples['dataset'] == d]) for d in datasets],
                            ignore_index=True)
+    if 'delta_crit_stable' not in curves.columns:  # Exact thresholds (also added to an existing curves.csv)
+        curves = add_delta_crit(curves)
         write_csv(curves, p_curves)
     print('curves:', p_curves)
 
@@ -737,6 +836,14 @@ def main(in_dir, baseline_dir, out_dir):
         minimal = minimal_table(curves)
         write_csv(minimal, p_min)
     print('minimal:', p_min)
+
+    # --- Part 5b: exact minimal cell over delta (checked against minimal.csv on the grid)
+    p_steps = os.path.join(out_dir, 'delta_steps.csv')
+    if not done(p_steps):
+        steps = delta_step_table(curves)
+        check_delta_steps(steps, minimal)
+        write_csv(steps, p_steps)
+    print('delta steps:', p_steps)
 
     # --- Part 6: cross-fitting
     p_cf = os.path.join(out_dir, 'crossfit.csv')

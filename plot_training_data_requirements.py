@@ -23,10 +23,17 @@ cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a li
                      dotted line at -delta (PRIMARY_DELTA); red ring = minimal cell (paired non-inferiority
                      at delta: lower CI bound > -delta; greedy: fewest samples, then fewest events; STABLE). One
                      common y-range D_YLIM (lower values are cut off).
-    delta_sensitivity.pdf   greedy minimal cell over the margin delta (the delta grid of the eval,
-                     training_data_requirements_eval.DELTAS; log axis): one panel per dataset (layout as
-                     delta_main.pdf), y = its training samples; one step line per method; vertical dotted line at PRIMARY_DELTA. No line where no cell
-                     passes.
+    delta_sensitivity.pdf   greedy minimal cell over the margin delta, exact (delta_steps.csv: the cell changes
+                     exactly at the critical margins delta_crit of the cells, no delta grid); log axis SENS_XLIM:
+                     panels A-J one per dataset (layout as delta_main.pdf, centered titles), y = its training samples
+                     ('Training samples'), x = 'Non-inferiority margin δ'; one step line per method; vertical lines at
+                     the SENS_DELTAS margins (config.DELTA dotted, config.DELTA_LENIENT dashed). No line where no cell
+                     passes. Panels K / L (the free panels of the last row, one per SENS_DELTAS margin): per method a
+                     box (method color, SUMMARY_BOX_ALPHA) of the minimal cell's training samples at that margin over
+                     the datasets ('all' = mean training samples per fold; whiskers 1.5 IQR, no fliers), the datasets
+                     as jittered points (config.DATASET_COLORS, SUMMARY_JITTER) behind the box; no y label (same axis
+                     as the dataset panels). Bold panel letters A-L; legend beneath the figure (methods, margins,
+                     datasets in config.PLOT_DATASETS order).
 
     minority_scatter.pdf   (as legacy fig6s_minority_count, with Δ) one row per dataset, one column per method; one
                      point per completed atom (status ok and in budget; cell x outer fold x trial, i.e. one trained
@@ -56,7 +63,7 @@ Usage:
               results/training_data_requirements_dummy_eval)
         --out: figure directory (default figures/training_data_requirements)
 
-Inputs: <in>/curves.csv, <in>/minimal.csv, <in>/sample_scores.csv, <in>/atoms.csv,
+Inputs: <in>/curves.csv, <in>/minimal.csv, <in>/delta_steps.csv, <in>/sample_scores.csv, <in>/atoms.csv,
     <in>/train_class_counts/<dataset>.csv
 Outputs: <out>/delta_main.pdf, <out>/delta_per_events.pdf, <out>/delta_sensitivity.pdf, <out>/minority_scatter.pdf
 """
@@ -75,9 +82,9 @@ from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 from scipy.stats import spearmanr
 
 from config import (DATA_CURATED, DATA_SPLITS, RESULTS, FIGURES, PLOT_DATASETS, DATASET_NAMES, PLOT_METHODS, METHOD_NAMES,
-                    METHOD_COLORS, PAGE_WIDTH, PAGE_HEIGHT, PLOT_RC, FONT_ANNOT, FONT_MIN, FONT_PANEL, DELTA)
+                    METHOD_COLORS, DATASET_COLORS, PAGE_WIDTH, PAGE_HEIGHT, PLOT_RC, FONT_ANNOT, FONT_MIN, FONT_PANEL, DELTA,
+                    DELTA_LENIENT)
 from training_data_requirements import N_EVENTS, N_SAMPLES
-from training_data_requirements_eval import DELTAS
 
 # Final printed size: every figure is PAGE_WIDTH wide and at most PAGE_HEIGHT tall, font sizes FONT_* (config.py)
 plt.rcParams.update(PLOT_RC)
@@ -113,6 +120,10 @@ EVENT_LABELS = {100: '100', 300: '300', 1000: '1k', 3000: '3k', 10000: '10k', 30
                 300000: '300k', 'all': 'all'}
 EVENT_CMAP = plt.get_cmap('magma')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (smallest) to [1] ('all')
 EVENT_CMAP_RANGE = (0.0, 0.8)
+SENS_XLIM = (0.001, 0.1)  # delta range of delta_sensitivity.pdf (steps outside are cut off)
+SENS_DELTAS = [(DELTA, ':'), (DELTA_LENIENT, '--')]  # delta_sensitivity.pdf: margins marked (line style) and summarized; primary first
+SUMMARY_BOX_ALPHA = 0.4  # Summary panels: box opacity (the dataset points lie behind the boxes)
+SUMMARY_JITTER = 0.15  # Summary panels: horizontal jitter of the dataset points (half width, in box widths)
 D_YLIM = (-0.2, 0.05)  # y-range of delta_per_events.pdf
 SHOW_CI = True  # CI bands in delta_per_events.pdf (delta_main.pdf always has them)
 MINIMAL_COLOR = '#CC3311'  # Ring of the minimal cell in delta_per_events.pdf
@@ -486,26 +497,73 @@ def minority_counts(in_dir, dataset):
     return dict(zip(g.index, g.to_numpy().min(axis=1)))
 
 
-def plot_sensitivity(curves, minimal, path):
+def panel_letter(ax, k):
+    """Bold panel letter k (0 = A) left above the panel (as delta_main.pdf)."""
+    ax.text(-0.02, 1.02, chr(ord('A') + k), transform=ax.transAxes, fontsize=FONT_PANEL, fontweight='bold',
+            ha='right', va='bottom')
+
+
+def minimal_at(steps, delta):
+    """Rows of steps (one order x stable x scope) whose interval contains delta: the minimal cell per method x dataset."""
+    return steps[(steps['delta_low'] < delta) & (delta <= steps['delta_high'])]
+
+
+def plot_sensitivity_summary(ax, st, datasets, methods, delta):
     """
-    Training samples of the greedy minimal cell over delta, one panel per dataset (GRID_DATASETS order), one step line
-    per method.
+    Summary panel: per method a box (method color) of the minimal cell's training samples at delta over the datasets
+    ('all' = mean training samples per fold), the datasets as jittered points (dataset colors) behind the box.
+    """
+    cells = minimal_at(st, delta)
+    rng = np.random.default_rng(0)  # Fixed jitter
+    for j, m in enumerate(methods):
+        g = cells[(cells['method'] == m) & cells['dataset'].isin(datasets)]
+        y = np.array([x_val(ns, d) for ns, d in zip(g['n_samples'], g['dataset'])])
+        if not len(y):
+            continue
+        x = j + rng.uniform(-SUMMARY_JITTER, SUMMARY_JITTER, len(y))
+        ax.scatter(x, y, s=SCATTER_MS ** 2, c=[DATASET_COLORS[d] for d in g['dataset']], lw=0, zorder=1)
+        ax.boxplot([y], positions=[j], widths=0.6, patch_artist=True, showfliers=False, zorder=2,
+                   boxprops=dict(facecolor=METHOD_COLORS[m], alpha=SUMMARY_BOX_ALPHA, lw=LW * 0.6),
+                   medianprops=dict(color='black', lw=LW), whiskerprops=dict(lw=LW * 0.6),
+                   capprops=dict(lw=LW * 0.6))
+    n_max = max(n_train_all(d) for d in datasets)
+    ax.set_yscale('log', base=2)
+    ax.set_yticks([t for t in X_TICKS if t < n_max * 1.25])
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: '{:g}'.format(v)))
+    ax.yaxis.set_minor_locator(FixedLocator([]))
+    ax.set_ylim(0.8, n_max * 1.25)
+    ax.set_xticks(range(len(methods)))
+    ax.set_xticklabels([METHOD_NAMES[m].replace(' classifier', '') for m in methods])  # Short: colors in the legend
+    ax.set_xlim(-0.6, len(methods) - 0.4)
+    ax.set_title('δ = {:g}'.format(delta))
+    ax.grid(axis='y', lw=0.3, color=GRID_COLOR)
+    ax.set_axisbelow(True)
+
+
+def plot_sensitivity(curves, steps, path):
+    """
+    Training samples of the greedy minimal cell over delta (exact steps), one panel per dataset (GRID_DATASETS order),
+    one step line per method; summary panels (one per SENS_DELTAS margin) in the free panels of the last row; legend
+    beneath the figure.
     """
     methods = datasets_methods(curves)[1]
-    mn = minimal[(minimal['scope'] == 'pooled') & (minimal['criterion'] == 'noninf')
-                 & (minimal['order'] == 'greedy') & (minimal['stable'].astype(bool) == STABLE)]
+    st = steps[(steps['scope'] == 'pooled') & (steps['order'] == 'greedy') & (steps['stable'].astype(bool) == STABLE)]
+    lo, hi = SENS_XLIM
     datasets, fig, axes = panel_grid(curves, 0.16 * PAGE_HEIGHT)
-    n_cols = GRID_COLS
+    n_rows, n_cols = axes.shape
+    if n_rows * n_cols - len(datasets) < len(SENS_DELTAS):
+        raise ValueError('not enough free panels for the summary panels')
     for k, d in enumerate(datasets):
         ax = axes[k // n_cols, k % n_cols]
         for m in methods:
             color = METHOD_COLORS[m]
-            g = mn[(mn['dataset'] == d) & (mn['method'] == m)].sort_values('delta')
-            if not len(g):  # No results of this method on this dataset
+            g = st[(st['dataset'] == d) & (st['method'] == m)].sort_values('delta_low')
+            g = g[(g['delta_high'] > lo) & (g['delta_low'] < hi)]  # Steps inside the window
+            if not len(g):  # No results of this method on this dataset, or no cell passes in the window
                 continue
-            found = g['found'].astype(bool).to_numpy()
-            y = [x_val(v, d) if f else np.nan for v, f in zip(g['n_samples'], found)]
-            ax.step(g['delta'], y, where='post', color=color, lw=LW)
+            x = list(np.clip(g['delta_low'].to_numpy(dtype=float), lo, hi)) + [hi]
+            y = [x_val(v, d) for v in g['n_samples']]
+            ax.step(x, y + y[-1:], where='post', color=color, lw=LW)
         n_all = n_train_all(d)  # log2 axis; 'all' as its own tick (powers of 2 too close to it unlabelled)
         ticks = [t for t in X_TICKS if t * 1.4 < n_all]
         ax.set_yscale('log', base=2)
@@ -514,21 +572,35 @@ def plot_sensitivity(curves, minimal, path):
         ax.yaxis.set_minor_locator(FixedLocator([]))
         ax.set_ylim(0.8, n_all * 1.25)
         if k % n_cols == 0:  # First dataset of a row: y label (the others have the same axes)
-            ax.set_ylabel('Training samples\n(greedy)')
-        ax.set_title(DATASET_NAMES[d], loc='left')
+            ax.set_ylabel('Training samples')
+        ax.set_title(DATASET_NAMES[d])
+        panel_letter(ax, k)
         ax.set_xscale('log')
+        ax.set_xlim(lo, hi)
         ax.xaxis.set_minor_formatter(NullFormatter())
         ax.set_xticks([0.001, 0.01, 0.1])
         ax.set_xticklabels(['0.001', '0.01', '0.1'])
-        ax.axvline(PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
+        for delta, ls in SENS_DELTAS:
+            ax.axvline(delta, color='0.3', lw=LW, ls=ls)
         ax.grid(axis='y', lw=0.3, color=GRID_COLOR)
         ax.set_axisbelow(True)
         if k + n_cols >= len(datasets):  # Lowest panel of its column: x label and tick labels
-            ax.set_xlabel('Margin δ')
+            ax.set_xlabel('Non-inferiority margin δ')
             ax.xaxis.set_tick_params(labelbottom=True)
+    # Free panels of the last row: replaced by unshared axes, the first len(SENS_DELTAS) get the summaries
+    gs = axes[0, 0].get_gridspec()
+    for i, k in enumerate(range(len(datasets), n_rows * n_cols)):
+        axes.ravel()[k].remove()
+        if i < len(SENS_DELTAS):
+            sax = fig.add_subplot(gs[k // n_cols, k % n_cols])
+            plot_sensitivity_summary(sax, st, datasets, methods, SENS_DELTAS[i][0])  # No y label: keeps the grid
+            panel_letter(sax, len(datasets) + i)
     handles = [Line2D([], [], color=METHOD_COLORS[m], lw=LW, label=METHOD_NAMES[m]) for m in methods]
-    handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='δ = {}'.format(PRIMARY_DELTA))]
-    grid_legend(fig, axes, len(datasets), handles)
+    handles += [Line2D([], [], color='0.3', lw=LW, ls=ls, label='δ = {:g}'.format(delta)) for delta, ls in SENS_DELTAS]
+    handles += [Line2D([], [], ls='', marker='o', ms=SCATTER_MS * 1.5, mew=0, color=DATASET_COLORS[d],
+                       label=DATASET_NAMES[d]) for d in PLOT_DATASETS if d in datasets]  # Plot order
+    fig.legend(handles=handles, loc='outside lower center', ncol=int(np.ceil(len(handles) / 2.0)), frameon=False,
+               columnspacing=1.0, handlelength=1.8)
     fig.savefig(path)
     plt.close(fig)
 
@@ -621,12 +693,13 @@ def main(in_dir, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     curves = read_table(os.path.join(in_dir, 'curves.csv'))
     minimal = read_table(os.path.join(in_dir, 'minimal.csv'))
+    steps = read_table(os.path.join(in_dir, 'delta_steps.csv'))
     samples = read_table(os.path.join(in_dir, 'sample_scores.csv'))
     atoms = read_table(os.path.join(in_dir, 'atoms.csv'))
     figures = [
         ('delta_main.pdf', lambda p: plot_delta_main(curves, samples, atoms, p, MAIN_EVENTS, MAIN_METHODS)),
         ('delta_per_events.pdf', lambda p: plot_delta_per_events(curves, minimal, samples, atoms, p)),
-        ('delta_sensitivity.pdf', lambda p: plot_sensitivity(curves, minimal, p)),
+        ('delta_sensitivity.pdf', lambda p: plot_sensitivity(curves, steps, p)),
         ('minority_scatter.pdf', lambda p: plot_minority_scatter(curves, samples, in_dir, p)),
     ]
     for name, plot in figures:

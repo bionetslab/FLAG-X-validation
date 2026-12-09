@@ -96,6 +96,8 @@ How the score, fit / predict time and memory depend on the number of training sa
 - [x] Eval on the final results (2026-12-04, `results/training_data_requirements_eval/`, `DONE.md`). Step-9 config = pooled (user, 2026-12-02; cross-fitting only quantifies the selection bias).
 - [x] Stability rule = primary variant (user, 2026-12-04, `DONE.md`); figures on the final results reworked (2026-12-04, `DONE.md`): `delta_main`, `delta_per_events`, `delta_sensitivity`, `minority_scatter`.
 - [x] Effect of the stability rule checked (2026-12-05, `DONE.md`): 6 of 40 minimal cells change at δ = 0.02; kept as primary.
+- [x] Exact δ thresholds (2026-12-09, `DONE.md`): `delta_crit` / `delta_crit_stable` in `curves.csv`, `delta_steps.csv` (exact minimal cell over δ), `delta_sensitivity.pdf` drawn from it; the δ grid stays for the tables.
+- [x] Secondary margin δ = 0.04 (`config.DELTA_LENIENT`, user, 2026-12-09, `DONE.md`): second, more lenient minimal cell; `delta_sensitivity.pdf` reworked (lines at 0.02 / 0.04, summary box panels K / L, panel letters, legend beneath, `config.DATASET_COLORS`). The step-9 follow-ups on the minimal cell also run at 0.04 (open todos there).
 - [x] `STABLE = True` set in all step-9 scripts, inline TODOs in `benchmark_local.py` and `preprocessing_ablation.py` resolved (2026-12-07).
 
 ### Step 9: Follow-up experiments
@@ -103,11 +105,13 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
 - local training: `benchmark_local.py` (implemented 2026-12-01, `DONE.md`). RF, HGB, MLP on CPU and on GPU (`mlp_cpu` / `mlp_gpu`) and SOM trained on the pooled step-8 minimal cell of each method × dataset (`minimal_configs.json`; no minimal cell → all data, `cell_source` = `fallback_all`), on the local laptop, sequential. Mirrors step 7 (outer splits, one seed = step-7 seed 0 (2026-12-07), all test samples in full, same output layout; run order dataset → method, BLAST110 last) for pairing per test sample; fresh training sample / event draw (own seed key `benchmark_local`, not the step-8 trials); params as step 8 (SOM 100 epochs); labels and probabilities stored.
   - [x] `fx_flagx_gpu` created locally, `mlp_gpu` smoke-tested (2026-12-07, `DONE.md`).
   - [ ] Run: `manifest`, then one dataset group per night with `run ... --datasets` (sequential, nothing else running).
+  - [ ] Minimal cell at `config.DELTA_LENIENT` (0.04) instead of / in addition to 0.02 (user, 2026-12-09; design open).
   - [x] Eval `benchmark_local_eval.py` (2026-12-01, `DONE.md`): the tables of `benchmark_eval.py` on the local atoms (thin wrapper), nothing else; comparisons with full data are covered by steps 8 / 9 (sample order), everything else is derived from these tables when needed.
 - robustness to sample order: `sample_order_robustness.py` (redesigned 2026-12-07, `DONE.md`; plan `working_notes/sample_order_robustness_plan.md`). Only the pooled step-8 minimal cell (`STABLE = True`), 100 new trials per scheme and fold (new sample order, new stratified event draw, new model seed; paired across methods); schemes `random` and `round_robin` (balanced over strata: LT subtype, Imstat lysis, BLAST110 sample_type; Flowcyt only in `random`); RF, HGB, MLP, SOM with the step-8 params; 37,500 atoms in 3,750 tasks of 10 trials (`slurm_scripts/sor_<array>.sh`, `--time` 8 / 12 / 12 h); step-7 output layout (`method` = `<runner>__<scheme>`, `seed` = trial). Replaces the legacy sample-order figure.
   - [x] Run script and SLURM scripts, smoke test (SLURM job, 2026-12-07, `DONE.md`).
   - [x] Eval `sample_order_robustness_eval.py` (2026-12-07, `DONE.md`): `benchmark_eval.py` tables + `trial_scores.csv` (per trial: mean d vs step 7, patient bootstrap CI, noninferior / inconclusive / inferior at `config.DELTA`) + `pass_rates.csv` (fraction of non-inferior trials per runner × dataset × scheme). Tested on the smoke output.
   - [ ] Run (`manifest`, then `sbatch` of the three scripts; resubmit via `missing`); eval; figure script `plot_sample_order_robustness.py` (pass rates per scheme, distribution of mean d).
+  - [ ] Second run at the minimal cell of `config.DELTA_LENIENT` (0.04) (user, 2026-12-09); the δ = 0.02 run is still running on the cluster.
 - NK refinement (reviewer comment on the label refinement): `nk_refinement.py` (implemented 2026-11-30, `DONE.md`). RF / HGB / MLP / SOM trained on the old and on the re-gated NK labels of `imstat_nk`, each evaluated against both (4 train × eval combinations), Imstat outer splits, 3 seeds, overall best config (SOM 100 epochs), local CPU server, env `fx_flagx_cpu`.
   - [x] Run (2026-11-30, 120 / 120 atoms ok), eval and figure `plot_nk_refinement.py` on the full results (2026-12-01, `DONE.md`); comparisons, findings and caveats in `working_notes/nk_refinement.md`.
   - [ ] Final figure formatting (y-range / cap, switches), Holm check of the CIs if significance is claimed, confirm with the gating operator whether the re-gating was model-guided and whether donor 23's original gate differed; text for the reply (R1.3, R3.3, R4.8).
@@ -115,11 +119,12 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - Grid values and `STABLE` (True, stability rule) set 2026-12-07; next: manifests, pilot, full run.
   - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
   - [ ] Run (after the step-8 eval; pilot first); figure script.
+  - [ ] Minimal cell at `config.DELTA_LENIENT` (0.04) (user, 2026-12-09; design open).
 - δ confirmation / motivation: `self_inferiority.py` + `plot_self_inferiority.py` (2026-12-08, `DONE.md`). The prespecified δ = 0.02 checked against the retraining noise of step 7 (each seed pair of a method vs itself, paired patient-bootstrap CI): 118 / 120 seed pairs of RF / HGB / MLP / SOM non-inferior in both orders (exceptions: MLP Flowcyt, min ci_low −0.023); supplementary figure `figures/self_inferiority/ci_pairs.pdf`.
   - [x] Script, summary tables and figure (2026-12-08, `DONE.md`).
   - [ ] Methods sentence and figure caption in the manuscript.
 - probabilistic predictions / abstention behaviour: the probabilities are saved by the local run (`benchmark_local.py`, `predictions/` npz with `proba`), no extra training run needed,
-- class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without).
+- class weighting ablation: methods with a class-weight option (FLAG-X MLP, RF, HGB, LogReg `class_weight='balanced'`; LDA-sklearn uniform `priors`) with and without class weighting; not part of the tuning grids (all tuned without). On the minimal cell at `config.DELTA_LENIENT` (0.04) (user, 2026-12-09).
 
 ---
 

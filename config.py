@@ -86,6 +86,10 @@ LOG10_CUTOFFS['lt2b'] = LOG10_CUTOFFS['lt2']
 # of label 1), a stated convention (decided 2026-11-18, working_notes/training_data_requirements_eval_plan.md): step 7
 # (benchmark_eval.py, pairwise method comparisons) and step 8 (minimal training data)
 DELTA = 0.02
+# Secondary, more lenient margin of the minimal training data analysis (decided 2026-12-09): step-8 figures and the
+# step-9 follow-ups on the minimal cell (sample order robustness, local training, preprocessing ablation, class
+# weighting) are also run at this margin
+DELTA_LENIENT = 0.04
 
 
 # ### Plotting
@@ -133,6 +137,12 @@ METHOD_COLORS = {  # Colorblind-friendly, muted: Paul Tol's 'muted' scheme (9) +
     'som': '#88CCEE', 'mlp': '#44AA99', 'dgcytof': '#117733', 'deepcytof': '#999933', 'gatemeclass': '#DDCC77',
     'lda_abdelaal': '#CC6677', 'gmm_mocking': '#882255', 'rf': '#AA4499', 'hgb': '#332288', 'knn': '#EE8866',
     'logreg': '#77AADD', 'lda_sklearn': '#DDDDDD',
+}
+DATASET_COLORS = {  # Dataset as a second color dimension (e.g. points over method boxes): Imstat / Flowcyt distinct,
+    # LT variants shades of red, BLAST110 tubes shades of blue (ColorBrewer Reds / Blues; dark -> light in plot order)
+    'imstat': '#CC79A7', 'flowcyt': '#E6AB02',
+    'lt1': '#67000D', 'lt2': '#CB181D', 'lt1b': '#FB6A4A', 'lt2b': '#FCBBA1',
+    'blast110_p1': '#08306B', 'blast110_p2': '#2171B5', 'blast110_p3': '#6BAED6', 'blast110_p4': '#BDD7E7',
 }
 # Cell classes (short names, meta_labels.csv column 'name'): legend order and one color per class, the same in every
 # dataset. Colorblind-friendly, muted (Paul Tol's muted scheme + vibrant red for blasts); X (sorted out) and O (others)

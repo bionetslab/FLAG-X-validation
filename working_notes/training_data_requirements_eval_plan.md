@@ -19,8 +19,15 @@ criteria, and a selection-bias check (cross-fitting). The minimal configurations
   size).
 - **Criteria computed:** non-inferiority over a δ sweep of 21 log-spaced values 0.001–0.1 (R10 series: 0.001, 0.00125,
   0.0016, 0.002, …, 0.01, …, 0.02, …, 0.05, …, 0.1), plus the legacy criterion (mean score ≥ lower bound of the
-  baseline's bootstrap CI) for comparison only. The δ sensitivity figure is drawn from `minimal.csv` (prototype
-  `scratchpad/plot_delta_sensitivity.py`).
+  baseline's bootstrap CI) for comparison only. The δ sensitivity figure was first drawn from `minimal.csv` (prototype
+  `scratchpad/plot_delta_sensitivity.py`); since 2026-12-09 it is drawn from the exact steps (`delta_steps.csv`): the
+  CIs do not depend on δ, so each cell has a critical margin `delta_crit` (−ci_low; with the stability rule the max
+  over the cell and the larger eligible cells at the same events cap; passes iff δ > `delta_crit`), and the minimal
+  cell over δ is a step function with its steps at these values. The grid stays for `minimal.csv` / `crossfit.csv`.
+- **Secondary margin** (2026-12-09, user): δ = 0.04 (`config.DELTA_LENIENT`) as a second, more lenient minimal
+  cell; 0.04 is on the δ grid, so `minimal.csv` holds it. δ = 0.02 stays primary. The step-9 follow-ups on the
+  minimal cell (sample order robustness, local training, preprocessing ablation, class weighting) also use the cell
+  at 0.04.
 - **Order:** greedy (fewest samples, then fewest events per sample) is primary: it keeps the number of annotated
   samples (the clinical labelling cost) small, as in legacy Table 1. Joint (fewest total training events) is reported
   as secondary.
@@ -92,6 +99,41 @@ samples with a defined d (ratio estimator, so donors with several samples weigh 
 greedy = smallest (n_samples, n_events) in lexicographic order (`all` = largest); joint = smallest mean total training
 events over the scope's lanes (ties: greedy order). Passing: `noninf`: ci_low > −δ; `legacy_ci`: mean score ≥ the
 baseline's ci_low. `stable`: in addition every eligible cell with larger n_samples and the same n_events passes.
+
+**Exact δ thresholds (2026-12-09).** The bootstrap CI of a cell does not depend on δ, so every eligible cell c has a
+critical margin δ*(c): it passes `noninf` iff δ > δ*(c) (columns `delta_crit` / `delta_crit_stable` in `curves.csv`).
+
+- Without the stability rule: δ*(c) = −ci_low(c). A cell with ci_low > 0 has δ* < 0 (passes at every margin).
+- With the stability rule:
+
+  δ*_stable(c) = max { −ci_low(c′) : c′ = c, or c′ eligible with n_events(c′) = n_events(c) and
+  n_samples(c′) > n_samples(c) }
+
+  i.e. the worst lower bound among the cell and all eligible cells with more samples at the same events cap (not the
+  bound of the largest cell). Ineligible larger cells are ignored (as in `minimal_cell`); an eligible larger cell
+  without a CI (< 2 test samples with a defined d) gives δ*_stable = ∞ (it fails at every δ). Within an events cap,
+  δ*_stable does not decrease towards fewer samples: once a cell qualifies, every cell with more samples at that cap
+  qualifies too.
+- Not eligible: δ* = NaN (never selectable).
+
+Example (one events cap):
+
+| cell | ci_low | δ* | δ*_stable |
+|---|---|---|---|
+| A: 4 samples | −0.010 | 0.010 | max(0.010, 0.030, 0.005) = 0.030 |
+| B: 8 samples | −0.030 | 0.030 | max(0.030, 0.005) = 0.030 |
+| C: 16 samples | −0.005 | 0.005 | 0.005 |
+
+At δ = 0.02, A and C pass and B fails; A is not stable (B fails), so C is the stable minimal cell. A becomes stable only
+for δ > 0.030; its threshold comes from B (the failing cell in between), not from C (the largest).
+
+**Minimal cell over δ** (`delta_steps.csv`): with the cells c_1, c_2, … in the order (greedy or joint, eligible only),
+the minimal cell at δ is the first c_j with δ*(c_j) < δ. It is therefore a step function of δ: c_j is minimal for
+δ*(c_j) < δ ≤ min_{i<j} δ*(c_i), and only the cells whose δ* is below that of every earlier cell get a step (a
+walk along the order with a running minimum, starting at ∞; the first step's upper end, the smallest qualifying cell,
+is ∞). The number of steps per method × dataset × order × stable × scope therefore differs (eligible cells, noise of
+the CI bounds along the order); it has no meaning of its own. `minimal.csv` is this step function evaluated on the
+grid DELTAS (checked in the eval, `check_delta_steps`).
 
 **Cross-fitting** per fold k: minimal cell selected in scope `excl_k`, evaluated in scope `fold_k` (its mean d and
 score); compared with the pooled minimal cell evaluated in `fold_k` (in-sample). The row `fold = all` pools the five
