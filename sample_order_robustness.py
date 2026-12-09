@@ -31,19 +31,27 @@ when resubmitted ('missing').
 
 Env: the env of the array (ARRAYS), e.g. fx_sklearn for 'sklearn_cpu'. Python 3.5-compatible.
 
+Margins: the minimal cell is taken from the step-8 minimal_configs.json block of the margin --delta (one of DELTAS:
+config.DELTA = 0.02, default, and config.DELTA_LENIENT = 0.04; user, 2026-12-09). Every margin is a separate run with
+its own output directory <out> = OUT_ROOT/delta_<delta> (validation.core.runs.delta_key: delta_0.02, delta_0.04), the
+same structure inside, and its own SLURM scripts slurm_scripts/sor_<array>_delta<delta>.sh. The seeds do not contain
+the margin: trial t draws the same sample order, event orders and model seed at every margin, so the runs are paired
+across margins (the smaller cell's samples are a prefix of the larger cell's). The manifests of delta 0.04 have a
+column delta; the delta 0.02 manifests were written before (no column; no column = config.DELTA).
+
 Usage (repo root):
-    python sample_order_robustness.py manifest [--out DIR]
+    python sample_order_robustness.py manifest [--delta D] [--out DIR]
         Writes <out>/manifests/<array>.csv for every array (one row per atom, frozen) and the SLURM log directories,
-        and prints the number of tasks (must match --array in slurm_scripts/sor_<array>.sh).
-    python sample_order_robustness.py run <array> <task> [--smoke] [--out DIR]
+        and prints the number of tasks (must match --array in slurm_scripts/sor_<array>_delta<D>.sh).
+    python sample_order_robustness.py run <array> <task> [--delta D] [--smoke] [--out DIR]
         Runs one task. --smoke: at most SMOKE samples / events for training, SMOKE test samples downsampled.
-    python sample_order_robustness.py missing <array> [--out DIR]
+    python sample_order_robustness.py missing <array> [--delta D] [--out DIR]
         Tasks with unfinished atoms (exclude tasks still running or pending), as an sbatch command.
-    python sample_order_robustness.py status <array> [--out DIR]
+    python sample_order_robustness.py status <array> [--delta D] [--out DIR]
         Atom counts per status and runner x dataset x scheme.
 
-Outputs (<out> = results/sample_order_robustness), layout of step 7 (benchmark.atom_paths), one JSON and one counts
-CSV per atom: manifests/<array>.csv; atoms/<runner>__<scheme>/<dataset>/split_<k>_seed_<trial>.json (status, attempt,
+Outputs (<out> = results/sample_order_robustness/delta_<D>), layout of step 7 (benchmark.atom_paths), one JSON and one
+counts CSV per atom: manifests/<array>.csv; atoms/<runner>__<scheme>/<dataset>/split_<k>_seed_<trial>.json (status, attempt,
 seeds, training samples and events per class, params, resources, metadata); counts/<same>.csv (per test sample x class: n_true, n_pred, n_abstained, tp, fp, fn, tn, pred_<label>,
 pred_abstained); SLURM logs logs/sor_<array>/.
 """
@@ -66,13 +74,15 @@ from validation.core.data import load_meta_labels, load_meta_samples, load_sampl
 from validation.core.evaluation import class_counts, confusion_counts
 from validation.core.preprocessing import preprocessor_state, shared_preprocessor
 from validation.core.resources import track_resources
-from validation.core.runs import index_ranges, n_threads, now, read_manifest, run_metadata, save_csv, save_json
+from validation.core.runs import (delta_key, index_ranges, minimal_configs_entry, n_threads, now, read_manifest,
+                                 run_metadata, save_csv, save_json)
 from validation.core.sampling import downsample_indices, join_samples
 from validation.core.seeding import derive_seed
 
 # ### Parameters #######################################################################################################
 DATASETS = config.DATASETS
-OUT = os.path.join(config.RESULTS, 'sample_order_robustness')
+OUT_ROOT = os.path.join(config.RESULTS, 'sample_order_robustness')  # Per margin: OUT_ROOT/delta_<delta>
+DELTAS = [config.DELTA, config.DELTA_LENIENT]  # Margins of the minimal cell (minimal_configs.json blocks)
 MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval', 'minimal_configs.json')
 OVERWRITE = False  # False: an existing manifest is kept; finished atoms are always kept
 
@@ -111,6 +121,15 @@ def variant(runner, scheme):
 def atom_paths(out, row):
     """(json, counts csv) of a manifest row: the step-7 layout (benchmark.atom_paths)."""
     return benchmark.atom_paths(out, row)[:2]
+
+
+def out_dir(delta):
+    return os.path.join(OUT_ROOT, 'delta_' + delta_key(delta))
+
+
+def manifest_delta(row):
+    """Margin of a manifest row: column delta; the delta 0.02 manifests have none (= config.DELTA)."""
+    return float(row.get('delta', config.DELTA))
 
 
 def manifest_path(out, array):
@@ -159,13 +178,12 @@ def scheme_datasets(scheme):
 # ### Manifest #########################################################################################################
 
 MANIFEST_COLS = ['task', 'atom_id', 'method', 'runner', 'scheme', 'dataset', 'split', 'seed', 'n_samples',
-                 'n_events', 'stable', 'config_id', 'param_source', 'train_downsampling', 'params']
+                 'n_events', 'stable', 'config_id', 'param_source', 'train_downsampling', 'params', 'delta']
 
 
-def minimal_cells():
-    """{(method, dataset): (n_samples, n_events) or None} of the pooled step-8 minimal cell."""
-    with open(MINIMAL_CONFIGS) as f:
-        res = json.load(f)
+def minimal_cells(delta):
+    """{(method, dataset): (n_samples, n_events) or None} of the pooled step-8 minimal cell at the margin delta."""
+    res = minimal_configs_entry(MINIMAL_CONFIGS, delta)
     key = 'stable' if STABLE else 'unstable'
     print('minimal cells: {} (criterion {}, delta {}, order {}, {})'.format(
         MINIMAL_CONFIGS, res['criterion'], res['delta'], res['order'], key))
@@ -177,11 +195,11 @@ def minimal_cells():
     return cells
 
 
-def write_manifest(array, out, cells):
+def write_manifest(array, out, cells, delta):
     path = manifest_path(out, array)
     if os.path.exists(path) and not OVERWRITE:
         print('{}: exists, kept (OVERWRITE = False)'.format(path))
-        return read_manifest(path)
+        return checked_manifest(path, delta)
     skipped = set()
     rows, task = [], 0
     for start in range(0, N_TRIALS, TRIALS_PER_TASK):  # Block first: stopping early leaves equal trials everywhere
@@ -206,11 +224,20 @@ def write_manifest(array, out, cells):
                                 ('method', name), ('runner', method), ('scheme', scheme), ('dataset', dataset),
                                 ('split', split), ('seed', trial), ('n_samples', c[0]), ('n_events', c[1]),
                                 ('stable', STABLE), ('config_id', cid), ('param_source', source),
-                                ('train_downsampling', 'null'), ('params', json.dumps(params, sort_keys=True))]))
+                                ('train_downsampling', 'null'), ('params', json.dumps(params, sort_keys=True)),
+                                ('delta', delta_key(delta))]))
                         task += 1
     save_csv(path, MANIFEST_COLS, [[r[k] for k in MANIFEST_COLS] for r in rows])
     print('{}: {} atoms, {} tasks'.format(path, len(rows), task))
-    return read_manifest(path)
+    return checked_manifest(path, delta)
+
+
+def checked_manifest(path, delta):
+    """The manifest rows; ValueError if a row belongs to another margin (wrong --delta / --out)."""
+    rows = read_manifest(path)
+    if any(abs(manifest_delta(r) - delta) > 1e-12 for r in rows):
+        raise ValueError('{}: manifest is not for delta {}'.format(path, delta_key(delta)))
+    return rows
 
 
 def tasks_of(manifest):
@@ -220,9 +247,13 @@ def tasks_of(manifest):
     return tasks
 
 
-def sbatch_command(array, ids):
+def script_path(array, delta):
+    return 'slurm_scripts/sor_{}_delta{}.sh'.format(array, delta_key(delta))
+
+
+def sbatch_command(array, ids, delta):
     submit = 'sbatch.tinygpu' if ARRAYS[array][1] == 'gpu' else 'sbatch'
-    return '{} --array={} slurm_scripts/sor_{}.sh'.format(submit, index_ranges(ids), array)
+    return '{} --array={} {}'.format(submit, index_ranges(ids), script_path(array, delta))
 
 
 # ### Atom #############################################################################################################
@@ -240,7 +271,7 @@ def run_atom(array, row, out, attempt, smoke=False):
         ('atom_id', row['atom_id']), ('method', row['method']), ('runner', method), ('array', array), ('env', env),
         ('device', device), ('dataset', dataset), ('scheme', scheme), ('split', split), ('seed', trial),
         ('trial', trial), ('n_samples', ns),
-        ('n_events', ne), ('stable', row['stable'] == 'True'), ('split_column', column),
+        ('n_events', ne), ('stable', row['stable'] == 'True'), ('delta', manifest_delta(row)), ('split_column', column),
         ('config_id', row['config_id']), ('param_source', row['param_source']), ('params', params),
         ('status', 'started'), ('phase', 'fit'), ('attempt', attempt), ('error', None), ('smoke', smoke),
         ('seeds', OrderedDict([
@@ -351,8 +382,8 @@ def run_atom(array, row, out, attempt, smoke=False):
 
 # ### Worker ###########################################################################################################
 
-def run_task(array, task, out, smoke):
-    rows = tasks_of(read_manifest(manifest_path(out, array))).get(task)
+def run_task(array, task, out, smoke, delta):
+    rows = tasks_of(checked_manifest(manifest_path(out, array), delta)).get(task)
     if rows is None:
         sys.exit('task {} not in the {} manifest'.format(task, array))
     t0 = time.time()
@@ -379,19 +410,19 @@ def atom_status(out, row):
     return 'open' if info is None else info.get('status', 'open')
 
 
-def print_missing(array, out):
-    open_tasks = [t for t, rows in tasks_of(read_manifest(manifest_path(out, array))).items()
+def print_missing(array, out, delta):
+    open_tasks = [t for t, rows in tasks_of(checked_manifest(manifest_path(out, array), delta)).items()
                   if any(atom_status(out, r) not in FINAL for r in rows)]
     if not open_tasks:
         print('{}: all tasks finished'.format(array))
         return
     print('{}: {} tasks with unfinished atoms (exclude tasks still running or pending):'.format(array, len(open_tasks)))
-    print(sbatch_command(array, open_tasks))
+    print(sbatch_command(array, open_tasks, delta))
 
 
-def print_status(array, out):
+def print_status(array, out, delta):
     counts, total = OrderedDict(), OrderedDict()
-    for r in read_manifest(manifest_path(out, array)):
+    for r in checked_manifest(manifest_path(out, array), delta):
         st = atom_status(out, r)
         key = (r['runner'], r['dataset'], r['scheme'])
         counts.setdefault(key, OrderedDict())
@@ -406,32 +437,38 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     sub = p.add_subparsers(dest='cmd')
     sp = sub.add_parser('manifest')
-    sp.add_argument('--out', default=OUT)
+    subs = [sp]
     sp = sub.add_parser('run')
     sp.add_argument('array', choices=list(ARRAYS))
     sp.add_argument('task', type=int)
     sp.add_argument('--smoke', action='store_true')
-    sp.add_argument('--out', default=OUT)
+    subs.append(sp)
     for name in ('missing', 'status'):
         sp = sub.add_parser(name)
         sp.add_argument('array', choices=list(ARRAYS))
-        sp.add_argument('--out', default=OUT)
+        subs.append(sp)
+    for sp in subs:
+        sp.add_argument('--delta', type=float, default=config.DELTA, choices=DELTAS,
+                        help='margin of the minimal cell (default: %(default)s)')
+        sp.add_argument('--out', default=None, help='output directory (default: {}/delta_<delta>)'.format(OUT_ROOT))
     args = p.parse_args()
+    if args.cmd and args.out is None:
+        args.out = out_dir(args.delta)
 
     if args.cmd == 'manifest':
-        cells = minimal_cells()
+        cells = minimal_cells(args.delta)
         for array in ARRAYS:
             logs = os.path.join(args.out, 'logs', 'sor_' + array)  # SLURM does not create the log directory
             if not os.path.isdir(logs):
                 os.makedirs(logs)
-            n_tasks = len(tasks_of(write_manifest(array, args.out, cells)))
-            print('  ' + sbatch_command(array, list(range(n_tasks))))
+            n_tasks = len(tasks_of(write_manifest(array, args.out, cells, args.delta)))
+            print('  ' + sbatch_command(array, list(range(n_tasks)), args.delta))
     elif args.cmd == 'run':
-        run_task(args.array, args.task, args.out, args.smoke)
+        run_task(args.array, args.task, args.out, args.smoke, args.delta)
     elif args.cmd == 'missing':
-        print_missing(args.array, args.out)
+        print_missing(args.array, args.out, args.delta)
     elif args.cmd == 'status':
-        print_status(args.array, args.out)
+        print_status(args.array, args.out, args.delta)
     else:
         p.print_help()
 

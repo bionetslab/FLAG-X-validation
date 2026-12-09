@@ -119,14 +119,24 @@ Statuses: `ok`, `failed` (Python error, e.g. a class with a single training even
 
 ## Sample order robustness (`sample_order_robustness.py`, PLAN.md step 9, `working_notes/sample_order_robustness_plan.md`)
 
-Same lane setup as the training data requirements (one array task = one lane = method × dataset × outer split × trial, same resources), with the scripts `sor_<array>.sh`. The order scheme (`random` / `stratified`) is the script's argument, and every scheme has its own manifests and outputs under `results/sample_order_robustness/<scheme>/`. The lane count differs per scheme (Flowcyt only in `random`) and depends on the step-8 minimal cells, so `--array` is given at submission. Worker logs: `results/sample_order_robustness/logs/sor_<array>/`. TODO before the run: set `--time` from the lane time estimate (TODO in the script).
+One run per margin of the minimal cell (δ = 0.02 = `config.DELTA`, δ = 0.04 = `config.DELTA_LENIENT`), each in `results/sample_order_robustness/delta_<δ>/` (`manifests/`, `atoms/`, `counts/`, `logs/sor_<array>/`) with its own scripts `sor_<array>_delta<δ>.sh` (margin, log path, `--array` and `--time` hard-coded; job names `sor_d<δ>_<array>`). One array task = method × dataset × scheme × outer split × block of 10 trials, run sequentially in one process; finished atoms are skipped, so unfinished tasks are simply resubmitted. Woody 4 cores (`--constraint=icx`); TinyGPU any GPU of `work` / `v100`, 4 threads.
+
+| margin | array | tasks | `--time` | worst task (10 × slowest step-8 atom at the cell) |
+|---|---|---|---|---|
+| 0.02 | `sklearn_cpu` | 1,900 | 8 h | 5.8 h (HGB BLAST110 P1) |
+| 0.02 | `flagx_cpu` | 900 | 12 h | 9.4 h (SOM BLAST110 P3) |
+| 0.02 | `flagx_gpu` | 950 | 12 h | 8.9 h (MLP BLAST110 P2) |
+| 0.04 | `sklearn_cpu` | 1,900 | 6 h | 3.9 h (HGB BLAST110 P1) |
+| 0.04 | `flagx_cpu` | 950 | 6 h | 4.1 h (SOM BLAST110 P4) |
+| 0.04 | `flagx_gpu` | 950 | 8 h | 6.1 h (MLP BLAST110 P1) |
 
 ```bash
-python sample_order_robustness.py manifest random sklearn_cpu      # prints the number of lanes L
-sbatch --array=0-<L-1> slurm_scripts/sor_sklearn_cpu.sh random
-sbatch.tinygpu --array=0-<L-1> slurm_scripts/sor_flagx_gpu.sh random   # on tinyx
-python sample_order_robustness.py status random sklearn_cpu
-python sample_order_robustness.py missing random sklearn_cpu       # -> sbatch --array=<printed range> ...
+python sample_order_robustness.py manifest --delta 0.04          # manifests + log dirs of all arrays; prints the sbatch commands
+sbatch slurm_scripts/sor_sklearn_cpu_delta0.04.sh
+sbatch slurm_scripts/sor_flagx_cpu_delta0.04.sh
+sbatch.tinygpu slurm_scripts/sor_flagx_gpu_delta0.04.sh           # on tinyx
+python sample_order_robustness.py status flagx_gpu --delta 0.04
+python sample_order_robustness.py missing flagx_gpu --delta 0.04  # -> sbatch[.tinygpu] --array=<open tasks> <script>
 ```
 
 ## Preprocessing ablation (`preprocessing_ablation.py`, PLAN.md step 9, `working_notes/preprocessing_ablation_plan.md`)

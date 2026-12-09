@@ -10,7 +10,8 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
 
 ## Design (decided 2026-12-03 with the user)
 - **Methods:** RF, HGB, FLAG-X MLP, FLAG-X SOM (the step-8 methods; only they have minimal cells).
-- **Training data:** the pooled step-8 minimal cell of each method × dataset (`minimal_configs.json`, `STABLE`), as
+- **Training data:** the pooled step-8 minimal cell of each method × dataset (`minimal_configs.json`, block δ = 0.04 =
+  `config.DELTA_LENIENT` since 2026-12-09 (user; was 0.02), `STABLE`; manifest column `delta`), as
   all step-9 ablations (full data infeasible). No cell → all data (`fallback_all`).
 - **Grid** (constants at the top of the script; values set 2026-12-07):
   - transformations: `log10-ch` (channel-wise `config.LOG10_CUTOFFS`, only Imstat, LT1 / LT2, LT1b / LT2b),

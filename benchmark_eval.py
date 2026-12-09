@@ -136,7 +136,7 @@ ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_
 # all three: the stability flag of the minimal cell; sample_order_robustness.py: also the order scheme); the step-7
 # manifests have none of them
 CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source', 'pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling',
-             'is_default', 'scheme', 'stable']
+             'is_default', 'scheme', 'stable', 'delta']
 
 
 # ---------------------------------------------------------------------------------------------------------------

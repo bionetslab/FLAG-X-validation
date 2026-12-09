@@ -5,25 +5,33 @@ and the fraction of non-inferior trials per method x dataset x order scheme.
 
 Env: fx_plot (pandas).
 
+Margins: every run of sample_order_robustness.py lives in <in>/delta_<delta> (one per margin of the minimal cell:
+0.02, 0.04). The eval runs on all of them that are on disk (a directory delta_* with manifests/), no argument. The
+margin of a run is its directory name; a manifest column delta (the 0.04 manifests; the 0.02 ones have none, i.e.
+config.DELTA) must agree. Every trial is judged at the margin its cell was selected at.
+
 Usage:
     python sample_order_robustness_eval.py [--in DIR] [--baseline DIR] [--step8 DIR] [--out DIR]
-        --in: sample_order_robustness.py output root (default results/sample_order_robustness)
+        --in: sample_order_robustness.py output root (default results/sample_order_robustness; runs in delta_*/)
         --baseline: step-7 eval output (default results/benchmark_eval; reads scores/<dataset>.csv)
         --step8: step-8 eval output (default results/training_data_requirements_eval; reads curves.csv)
         --out: output directory (default results/sample_order_robustness_eval)
 
-Part A (benchmark_eval.main): atoms.csv, scores/<dataset>.csv, failures.csv, populations/<dataset>.csv,
-population_agreement.csv, fold_seed_scores.csv, fold_seed_variability.csv, pairwise_deltas.csv, resources.csv, all
-columns as in benchmark_eval.py, with:
+Part A (benchmark_eval.main), per margin in <out>/delta_<delta>/: atoms.csv, scores/<dataset>.csv, failures.csv,
+populations/<dataset>.csv, population_agreement.csv, fold_seed_scores.csv, fold_seed_variability.csv,
+pairwise_deltas.csv, resources.csv, all columns as in benchmark_eval.py, with:
     - method = the variant <runner>__<scheme> (e.g. rf__random, rf__round_robin); seed = the trial (0 .. N_TRIALS-1;
       each trial draws new training samples, events and model seed); atoms.csv also has the manifest columns runner,
       n_samples, n_events (the step-8 minimal cell), scheme, stable; train_downsampling is empty (null).
+    - atoms.csv always has the column delta (the 0.02 manifests have none: added from the run directory).
     - fold_seed_variability.csv: seed_sd / rerun_range are the spread over the trials.
     - pairwise_deltas.csv: all pairs of variants per dataset (e.g. rf__random vs rf__round_robin, rf__random vs
       hgb__random), on the sample scores averaged over the trials.
 
-Part B: trial_scores.csv, one row per runner x dataset x scheme x trial (all trials of the manifest):
-    runner, dataset, scheme, trial, n_samples, n_events (the step-8 minimal cell the trial was trained on),
+Part B: trial_scores.csv (<out>, all margins), one row per delta x runner x dataset x scheme x trial (all trials of
+the manifests):
+    delta (the margin of the run), runner, dataset, scheme, trial, n_samples, n_events (the step-8 minimal cell the
+    trial was trained on),
     complete (the atoms of all outer folds are ok),
     n_test (test samples with a defined d), n_test_total (test samples of the dataset), n_patients (patients of the
     n_test samples),
@@ -37,27 +45,29 @@ Part B: trial_scores.csv, one row per runner x dataset x scheme x trial (all tri
     donors for Imstat, one sample per patient elsewhere): N_BOOT resamples of the patients with replacement, mean of a
     resample = sum of d over the drawn patients' samples / their number; one resample matrix per dataset, shared by all
     runners, schemes and trials, seed derive_seed('sor_eval', dataset).
-    margin (config.DELTA), decision (paired non-inferiority to the full-data model, as step 8):
-        noninferior     ci_low > -margin
-        inferior        ci_high < -margin
-        inconclusive    ci_low <= -margin <= ci_high (-margin lies within the CI)
+    decision (paired non-inferiority to the full-data model at the run's margin delta, as step 8):
+        noninferior     ci_low > -delta
+        inferior        ci_high < -delta
+        inconclusive    ci_low <= -delta <= ci_high (-delta lies within the CI)
         empty           the trial is not complete (a failed / killed / missing fold atom) or has < 2 samples with d
     step8_mean_d, step8_ci_low, step8_ci_high: the step-8 result of the same minimal cell (curves.csv, scope pooled:
     mean over the 3 step-8 trials per test sample, then over the test samples).
 
-Part C: pass_rates.csv, one row per runner x dataset x scheme:
-    runner, dataset, scheme, n_samples, n_events, n_trials (trials in the manifest), n_complete, n_noninferior,
+Part C: pass_rates.csv (<out>, all margins), one row per delta x runner x dataset x scheme:
+    delta, runner, dataset, scheme, n_samples, n_events, n_trials (trials in the manifest), n_complete, n_noninferior,
     n_inconclusive, n_inferior (counts of the Part-B decisions; incomplete trials have none),
     pass_rate = n_noninferior / n_trials (fraction of non-inferior trials; incomplete trials count as not passing; a CI
     can be computed post hoc from n_noninferior / n_trials, e.g. Clopper-Pearson),
     median_d, q025_d, q975_d (median and 2.5 / 97.5 % quantiles of mean_d over the complete trials),
     step8_mean_d, step8_ci_low, step8_ci_high (as Part B).
 
-Rows in the order of config.PLOT_METHODS (runner), config.DATASETS and sample_order_robustness.SCHEMES. Each part is
-skipped if its outputs exist (Part A: benchmark_eval.OVERWRITE; Parts B / C: OVERWRITE).
+Rows in the order of delta, config.PLOT_METHODS (runner), config.DATASETS and sample_order_robustness.SCHEMES. Each part
+is skipped if its outputs exist (Part A: benchmark_eval.OVERWRITE; Parts B / C: OVERWRITE, and only if they hold
+exactly the margins on disk).
 """
 
 import argparse
+import glob
 import os
 
 import numpy as np
@@ -67,6 +77,7 @@ import benchmark_eval
 import config
 from sample_order_robustness import SCHEMES
 from training_data_requirements_eval import baseline_scores
+from validation.core.runs import delta_key
 from validation.core.seeding import derive_seed
 from validation.eval_helpers import write_csv
 
@@ -79,7 +90,7 @@ OVERWRITE = False
 N_BOOT = 10000
 CI_LEVEL = 0.95
 
-KEYS = ['runner', 'dataset', 'scheme']
+KEYS = ['delta', 'runner', 'dataset', 'scheme']
 STEP8_COLS = ['step8_mean_d', 'step8_ci_low', 'step8_ci_high']
 
 
@@ -105,18 +116,42 @@ def step8_context(step8_dir):
 
 
 def sort_rows(t):
-    """Runner order of config.PLOT_METHODS, datasets of config.DATASETS, schemes of SCHEMES (stable sort)."""
+    """Delta, runner order of config.PLOT_METHODS, datasets of config.DATASETS, schemes of SCHEMES (stable sort)."""
     key = {'runner': config.PLOT_METHODS, 'dataset': config.DATASETS, 'scheme': SCHEMES}
     order = [t[c].map(lambda v, o=o: o.index(v) if v in o else len(o)) for c, o in key.items()]
     return t.assign(_r=order[0], _d=order[1], _s=order[2]).sort_values(
-        ['_r', '_d', '_s'] + (['trial'] if 'trial' in t else []), kind='mergesort').drop(columns=['_r', '_d', '_s'])
+        ['delta', '_r', '_d', '_s'] + (['trial'] if 'trial' in t else []), kind='mergesort').drop(
+        columns=['_r', '_d', '_s'])
+
+
+def add_delta_column(path, delta):
+    """
+    atoms.csv of one margin with the column delta (after stable): the manifests of delta 0.02 have none, so
+    benchmark_eval.py writes none there; added from the run directory, so every atoms.csv names its margin.
+    """
+    a = pd.read_csv(path, keep_default_na=False, na_values=[''], dtype=str)
+    if 'delta' in a:
+        return
+    a.insert(list(a.columns).index('stable') + 1, 'delta', delta_key(delta))
+    write_csv(a, path)
+
+
+def margin_runs(in_dir):
+    """[(delta, run directory)] of the runs on disk (<in>/delta_*/ with manifests), ascending delta."""
+    runs = []
+    for path in glob.glob(os.path.join(in_dir, 'delta_*')):
+        if os.path.isdir(os.path.join(path, 'manifests')):
+            runs.append((float(os.path.basename(path)[len('delta_'):]), path))
+    if not runs:
+        raise SystemExit('no runs (delta_*/manifests) in {}'.format(in_dir))
+    return sorted(runs)
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # Part B: one row per trial
 # ---------------------------------------------------------------------------------------------------------------
 
-def trial_table(dataset, scores, atoms, baseline, step8):
+def trial_table(dataset, scores, atoms, baseline, step8, delta):
     """
     Per-trial paired non-inferiority for one dataset (columns: module docstring).
 
@@ -126,6 +161,7 @@ def trial_table(dataset, scores, atoms, baseline, step8):
         atoms (pd.DataFrame): atoms.csv rows of the dataset (Part A).
         baseline (pd.DataFrame): baseline_scores(dataset) (step 7: method, split, sample, baseline).
         step8 (dict): step8_context.
+        delta (float): Margin of the run (decision).
     """
     split_csv = pd.read_csv(os.path.join(config.DATA_SPLITS, dataset + '.csv'), dtype={'patient_id': str})
     patient = split_csv.set_index('sample')['patient_id']
@@ -164,15 +200,15 @@ def trial_table(dataset, scores, atoms, baseline, step8):
         boot = np.where(boot_n > 0, counts @ (onehot @ d0) / boot_n, np.nan)
     q = [100 * (1 - CI_LEVEL) / 2, 100 * (1 + CI_LEVEL) / 2]
 
-    margin = config.DELTA
+    margin = delta
     rows = []
     for j, tr in trials.iterrows():
         v = valid[:, j]
         n = int(v.sum())
-        row = dict(runner=tr['runner'], dataset=dataset, scheme=tr['scheme'], trial=int(tr['seed']),
+        row = dict(delta=delta, runner=tr['runner'], dataset=dataset, scheme=tr['scheme'], trial=int(tr['seed']),
                    n_samples=tr['n_samples'], n_events=tr['n_events'], complete=bool(tr['complete']), n_test=n,
                    n_test_total=len(samples), n_patients=int(patient.loc[np.array(samples)[v]].nunique()),
-                   margin=margin, decision='')
+                   decision='')
         if n:
             row.update(mean_score=float(sc[v, j].mean()), mean_baseline=float(b[v, j].mean()),
                        mean_d=float(d[v, j].mean()))
@@ -185,7 +221,7 @@ def trial_table(dataset, scores, atoms, baseline, step8):
         row.update(zip(STEP8_COLS, ctx))
         rows.append(row)
     cols = (KEYS + ['trial', 'n_samples', 'n_events', 'complete', 'n_test', 'n_test_total', 'n_patients',
-                    'mean_score', 'mean_baseline', 'mean_d', 'ci_low', 'ci_high', 'margin', 'decision'] + STEP8_COLS)
+                    'mean_score', 'mean_baseline', 'mean_d', 'ci_low', 'ci_high', 'decision'] + STEP8_COLS)
     t = pd.DataFrame(rows)
     for c in cols:
         if c not in t:
@@ -226,31 +262,45 @@ def pass_rate_table(trials):
 # ---------------------------------------------------------------------------------------------------------------
 
 def main(in_dir, out_dir, baseline_dir, step8_dir):
-    # --- Part A: the tables of the main benchmark eval
-    benchmark_eval.main(in_dir, out_dir)
+    runs = margin_runs(in_dir)
+    deltas = [d for d, _ in runs]
+    print('margins on disk:', ', '.join(delta_key(d) for d in deltas))
+
+    # --- Part A: the tables of the main benchmark eval, per margin
+    for delta, run_dir in runs:
+        a_dir = os.path.join(out_dir, 'delta_' + delta_key(delta))
+        benchmark_eval.main(run_dir, a_dir)
+        add_delta_column(os.path.join(a_dir, 'atoms.csv'), delta)
 
     p_trials = os.path.join(out_dir, 'trial_scores.csv')
     p_pass = os.path.join(out_dir, 'pass_rates.csv')
 
-    # --- Part B: per-trial non-inferiority
-    if done(p_trials):
+    def current(path):  # Exists, OVERWRITE off and holds exactly the margins on disk
+        return done(path) and sorted(pd.read_csv(path, usecols=['delta'])['delta'].unique()) == deltas
+
+    # --- Part B: per-trial non-inferiority, all margins
+    if current(p_trials):
         trials = pd.read_csv(p_trials, keep_default_na=False, na_values=[''])
     else:
-        atoms = pd.read_csv(os.path.join(out_dir, 'atoms.csv'), keep_default_na=False, na_values=[''],
-                            dtype={'n_samples': str, 'n_events': str})
         step8 = step8_context(step8_dir)
         parts = []
-        for dataset in [d for d in config.DATASETS if d in set(atoms['dataset'])]:
-            scores = pd.read_csv(os.path.join(out_dir, 'scores', dataset + '.csv'))
-            parts.append(trial_table(dataset, scores, atoms[atoms['dataset'] == dataset],
-                                     baseline_scores(dataset, baseline_dir), step8))
-            print('trial scores {}: {} trials'.format(dataset, len(parts[-1])))
+        for delta, _ in runs:
+            a_dir = os.path.join(out_dir, 'delta_' + delta_key(delta))
+            atoms = pd.read_csv(os.path.join(a_dir, 'atoms.csv'), keep_default_na=False, na_values=[''],
+                                dtype={'n_samples': str, 'n_events': str})
+            if 'delta' in atoms and not np.allclose(atoms['delta'].astype(float), delta):
+                raise ValueError('{}: manifest column delta != {}'.format(a_dir, delta_key(delta)))
+            for dataset in [d for d in config.DATASETS if d in set(atoms['dataset'])]:
+                scores = pd.read_csv(os.path.join(a_dir, 'scores', dataset + '.csv'))
+                parts.append(trial_table(dataset, scores, atoms[atoms['dataset'] == dataset],
+                                         baseline_scores(dataset, baseline_dir), step8, delta))
+                print('trial scores delta {} {}: {} trials'.format(delta_key(delta), dataset, len(parts[-1])))
         trials = sort_rows(pd.concat(parts, ignore_index=True))
         write_csv(trials, p_trials)
     print('trial scores:', p_trials)
 
-    # --- Part C: fraction of non-inferior trials
-    if not done(p_pass):
+    # --- Part C: fraction of non-inferior trials, all margins
+    if not current(p_pass):
         write_csv(pass_rate_table(trials), p_pass)
     print('pass rates:', p_pass)
 

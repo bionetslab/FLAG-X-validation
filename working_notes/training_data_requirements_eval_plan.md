@@ -166,8 +166,10 @@ patients in training.
   found, the minimal cell (n_samples, n_events, mean n_train_events), its mean d, CI, mean score.
 - `crossfit.csv`: one row per method × dataset × criterion × order × stable × fold (0..k-1 and `all`): the cross-fitted
   cell and its fold-k mean d / score / n, the pooled cell and its fold-k mean d / score.
-- `minimal_configs.json`: per method × dataset, primary criterion (noninf δ = 0.02, greedy), with and without the
-  stability rule: the pooled cell and the cross-fitted cell per fold. Read by step 9.
+- `minimal_configs.json`: one top-level key per margin (`"0.02"`, `"0.04"`; `MINIMAL_CONFIG_DELTAS` = `config.DELTA`,
+  `config.DELTA_LENIENT`; since 2026-12-09, before: δ = 0.02 only, identical to today's `"0.02"` block), each with
+  criterion (noninf), delta, order (greedy) and per method × dataset, with and without the stability rule, the pooled
+  cell and the cross-fitted cell per fold. Read by step 9 via `validation.core.runs.minimal_configs_entry`.
 
 ## Back-check on the legacy results (2026-11-18)
 

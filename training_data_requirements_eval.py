@@ -93,8 +93,11 @@ Outputs (<out>):
                 in fold_<k>); pooled_n_samples / pooled_n_events (selected in 'pooled'), in_mean_d / in_mean_score /
                 in_n_test (the pooled cell evaluated in fold_<k>); same_cell. Row 'all': the n-weighted means over the
                 folds (NaN if a fold is NaN); in_* there is the pooled cell's pooled mean.
-    minimal_configs.json   per method x dataset: the primary criterion (noninf, PRIMARY_DELTA, greedy), with and
-                without the stability rule: the pooled cell and the cross-fitted cell per fold. Read by step 9.
+    minimal_configs.json   one top-level key per margin of MINIMAL_CONFIG_DELTAS ('0.02', '0.04';
+                validation.core.runs.delta_key), each: criterion (noninf), delta, order (PRIMARY_ORDER) and per method x
+                dataset, with and without the stability rule, the pooled cell and the cross-fitted cell per fold. Read
+                by step 9 (validation.core.runs.minimal_configs_entry). Rewritten if its margins differ from
+                MINIMAL_CONFIG_DELTAS (e.g. the former single-margin file).
 Each part is skipped if its outputs exist (OVERWRITE = False); the parts after it then read them.
 """
 
@@ -112,7 +115,7 @@ import config
 from benchmark_eval import sample_metric
 from training_data_requirements import FINAL, N_TRIALS, atom_paths, sample_sizes, size_key
 from validation.core.data import outer_splits
-from validation.core.runs import read_manifest
+from validation.core.runs import delta_key, read_manifest
 from validation.core.scores import class_scores
 from validation.core.seeding import derive_seed
 from validation.eval_helpers import last_line, write_csv
@@ -123,6 +126,7 @@ OUT_DIR = os.path.join(config.RESULTS, 'training_data_requirements_eval')
 OVERWRITE = False
 
 PRIMARY_DELTA = config.DELTA  # Non-inferiority margin (macro F1; F1 of label 1 for binary datasets)
+MINIMAL_CONFIG_DELTAS = [config.DELTA, config.DELTA_LENIENT]  # Margins in minimal_configs.json (must be in DELTAS)
 # Delta sweep: R10 preferred numbers (log-spaced, 10 per decade), 0.001-0.1; contains 0.01, 0.02, 0.05
 DELTAS = [0.001, 0.00125, 0.0016, 0.002, 0.0025, 0.00315, 0.004, 0.005, 0.0063, 0.008,
           0.01, 0.0125, 0.016, 0.02, 0.025, 0.0315, 0.04, 0.05, 0.063, 0.08,
@@ -728,10 +732,15 @@ def crossfit_table(minimal, curves):
 # Part 7: minimal configurations for step 9
 # ---------------------------------------------------------------------------------------------------------------
 
-def minimal_configs(minimal):
-    """{method: {dataset: {'stable' | 'unstable': {'pooled': cell, 'crossfit': {fold: cell}}}}} (primary criterion)."""
-    m = minimal[(minimal['criterion'] == 'noninf') & np.isclose(minimal['delta'], PRIMARY_DELTA)
+def minimal_configs(minimal, delta):
+    """
+    The block of one margin: criterion, delta, order and {method: {dataset: {'stable' | 'unstable': {'pooled': cell,
+    'crossfit': {fold: cell}}}}} (noninf at delta, PRIMARY_ORDER).
+    """
+    m = minimal[(minimal['criterion'] == 'noninf') & np.isclose(minimal['delta'], delta)
                 & (minimal['order'] == PRIMARY_ORDER)]
+    if not len(m):
+        raise ValueError('delta {} is not in the delta grid of minimal.csv'.format(delta))
 
     def cell(r):
         if not r['found']:
@@ -740,7 +749,7 @@ def minimal_configs(minimal):
                             ('n_train_events_mean', float(r['n_train_events_mean'])),
                             ('mean_d', float(r['mean_d'])), ('ci_low', float(r['ci_low']))])
 
-    res = OrderedDict([('criterion', 'noninf'), ('delta', PRIMARY_DELTA), ('order', PRIMARY_ORDER),
+    res = OrderedDict([('criterion', 'noninf'), ('delta', delta), ('order', PRIMARY_ORDER),
                        ('methods', OrderedDict())])
     for (method, dataset, stable), g in m.groupby(['method', 'dataset', 'stable'], sort=False):
         sel = g.set_index('scope')
@@ -853,10 +862,12 @@ def main(in_dir, baseline_dir, out_dir):
 
     # --- Part 7: minimal configurations for step 9
     p_json = os.path.join(out_dir, 'minimal_configs.json')
-    if not done(p_json):
+    keys = [delta_key(d) for d in MINIMAL_CONFIG_DELTAS]
+    if not done(p_json) or list(load_json(p_json)) != keys:  # Also rewritten if the margins changed
         tmp = p_json + '.tmp'
         with open(tmp, 'w') as f:
-            json.dump(minimal_configs(minimal), f, indent=2)
+            json.dump(OrderedDict((k, minimal_configs(minimal, d)) for k, d in zip(keys, MINIMAL_CONFIG_DELTAS)),
+                      f, indent=2)
         os.replace(tmp, p_json)
     print('minimal configs:', p_json)
 

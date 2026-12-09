@@ -130,6 +130,25 @@ def best_config(method, dataset, split, best_dir, tuning_dataset):
     return entry['config_id'], entry['params'], 'overall'
 
 
+def delta_key(delta):
+    """Key of a margin in minimal_configs.json and suffix of the per-margin directories: 0.02 -> '0.02'."""
+    return '{:g}'.format(float(delta))
+
+
+def minimal_configs_entry(path, delta):
+    """
+    The block of one margin of the step-8 minimal_configs.json (training_data_requirements_eval.py: one top-level key
+    per margin, delta_key): {'criterion', 'delta', 'order', 'methods': {method: {dataset: {'stable' | 'unstable':
+    {'pooled': cell, 'crossfit': {fold: cell}}}}}}, cell = None or {'n_samples', 'n_events', ...}.
+    """
+    with open(path) as f:
+        res = json.load(f)
+    key = delta_key(delta)
+    if key not in res:
+        raise ValueError('{}: no minimal cells for delta {} (has {})'.format(path, key, ', '.join(sorted(res))))
+    return res[key]
+
+
 def index_ranges(indices):
     """Sorted ints -> SLURM --array range string, e.g. [1, 2, 3, 7] -> '1-3,7'."""
     parts, start = [], None

@@ -23,7 +23,8 @@ training data only):
 Env: the env of the array (ARRAYS below, as training_data_requirements.py), e.g. fx_sklearn for 'sklearn_cpu'.
 Python 3.5-compatible like benchmark.py.
 
-Minimal cell (step-8 eval, MINIMAL_CONFIGS = minimal_configs.json, primary criterion; benchmark_local.minimal_cells):
+Minimal cell (step-8 eval, MINIMAL_CONFIGS = minimal_configs.json, the block of the margin MINIMAL_DELTA =
+config.DELTA_LENIENT = 0.04, user 2026-12-09; benchmark_local.minimal_cells):
 the pooled cell of the method x dataset, with or without the stability rule (STABLE), the same for all splits, seeds and
 arms; no minimal cell -> all data (cell_source 'fallback_all').
 
@@ -97,7 +98,8 @@ from validation.core.data import load_meta_labels, load_sample, load_split, oute
 from validation.core.evaluation import class_counts, confusion_counts
 from validation.core.preprocessing import Preprocessor, preprocessor_state
 from validation.core.resources import track_resources
-from validation.core.runs import index_ranges, n_threads, now, read_manifest, run_metadata, save_csv, save_json
+from validation.core.runs import (delta_key, index_ranges, n_threads, now, read_manifest, run_metadata, save_csv,
+                                 save_json)
 from validation.core.sampling import downsample_indices, join_samples
 from validation.core.seeding import derive_seed
 
@@ -108,6 +110,7 @@ MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval'
 OVERWRITE = False  # False: atoms with a JSON are skipped (as step 7)
 
 STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
+MINIMAL_DELTA = config.DELTA_LENIENT  # Margin of the minimal cell (0.04; user, 2026-12-09); manifest column delta
 
 # Grid (all arms are run, also the main-benchmark input). log10 with channel-wise cut-offs is added for every dataset
 # whose config.LOG10_CUTOFFS entry is a dict
@@ -165,13 +168,13 @@ def sample_order(dataset, split, seed, train):
 
 COLUMNS = ['index', 'task', 'atom_id', 'method', 'runner', 'dataset', 'split', 'seed', 'pp_id', 'trafo_id', 'trafo',
            'trafo_param', 'trafo_params', 'scaling', 'is_default', 'n_samples', 'n_events', 'cell_source', 'stable',
-           'n_train_samples_split', 'n_train_samples', 'n_train_events', 'config_id', 'param_source', 'params',
+           'delta', 'n_train_samples_split', 'n_train_samples', 'n_train_events', 'config_id', 'param_source', 'params',
            'train_downsampling']
 
 
 def write_manifest(array, out, configs_path):
     _, _, runners = ARRAYS[array]
-    cells = minimal_cells(configs_path, STABLE)
+    cells = minimal_cells(configs_path, MINIMAL_DELTA, STABLE)
     sizes = dict((d, tdr.sample_sizes(d)) for d in DATASETS)
     rows, index, task, report = [], 0, 0, OrderedDict()
     # Dataset outermost (config.DATASETS order: Imstat, LT, then Flowcyt and BLAST110 last), runner inside: SLURM starts
@@ -202,7 +205,7 @@ def write_manifest(array, out, configs_path):
                                          dataset, split, seed, pp_id, trafo_id, trafo, trafo_param,
                                          json.dumps(trafo_params, sort_keys=True), scaling,
                                          is_default(dataset, trafo, trafo_params, scaling), ns, ne, source, STABLE,
-                                         len(train), len(selected), n_train, cid, psource,
+                                         delta_key(MINIMAL_DELTA), len(train), len(selected), n_train, cid, psource,
                                          json.dumps(params, sort_keys=True), json.dumps(None)])
                             index += 1
                     task += 1
@@ -291,6 +294,7 @@ def run_atom(array, row, out, smoke=False, cache=None):
         ('split_column', column), ('pp_id', row['pp_id']), ('trafo', row['trafo']), ('trafo_params', trafo_params),
         ('scaling', row['scaling']), ('is_default', row['is_default'] == 'True'),
         ('n_samples', ns), ('n_events', ne), ('cell_source', row['cell_source']), ('stable', row['stable']),
+        ('delta', row['delta']),
         ('config_id', row['config_id']), ('param_source', row['param_source']), ('params', params),
         ('status', 'started'), ('phase', 'fit'), ('error', None), ('stratified', tdr.STRATIFIED), ('smoke', smoke),
         ('save_labels', SAVE_LABELS), ('save_proba', SAVE_PROBA),

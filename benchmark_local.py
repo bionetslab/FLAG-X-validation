@@ -14,8 +14,9 @@ Env: fx_flagx_cpu for rf, hgb, mlp_cpu, som; fx_flagx_gpu for mlp_gpu (METHODS b
 Threads: core.runs.n_threads() (CPU affinity); set OMP_NUM_THREADS too (HGB, Somoclu), e.g.
     OMP_NUM_THREADS=20 taskset -c 0-19 python benchmark_local.py run rf hgb
 
-Minimal cell (step-8 eval, MINIMAL_CONFIGS = minimal_configs.json, primary criterion): the pooled (overall) cell of
-the method x dataset, with or without the stability rule (STABLE), the same for all splits. mlp_cpu and mlp_gpu use the
+Minimal cell (step-8 eval, MINIMAL_CONFIGS = minimal_configs.json, the block of the margin MINIMAL_DELTA =
+config.DELTA_LENIENT = 0.04, user 2026-12-09): the pooled (overall) cell of the method x dataset, with or without the
+stability rule (STABLE), the same for all splits. mlp_cpu and mlp_gpu use the
 cell of 'mlp'. The cell is used as flagged, also ('all', 'all') (= step-7 training data); a method x dataset without a
 minimal cell is trained on all data (cell_source 'fallback_all' instead of 'minimal').
 
@@ -75,7 +76,8 @@ from validation.core.data import load_meta_labels, load_sample, load_split, oute
 from validation.core.evaluation import class_counts, confusion_counts
 from validation.core.preprocessing import preprocessor_state, shared_preprocessor
 from validation.core.resources import track_resources
-from validation.core.runs import n_threads, now, read_manifest, run_metadata, save_csv, save_json
+from validation.core.runs import (delta_key, minimal_configs_entry, n_threads, now, read_manifest, run_metadata,
+                                 save_csv, save_json)
 from validation.core.sampling import downsample_indices, join_samples
 from validation.core.seeding import derive_seed
 
@@ -86,6 +88,7 @@ MINIMAL_CONFIGS = os.path.join(config.RESULTS, 'training_data_requirements_eval'
 OVERWRITE = False  # False: atoms with status 'ok' are kept
 
 STABLE = True  # Minimal cell with the stability rule (primary variant since the step-8 eval, 2026-12-04)
+MINIMAL_DELTA = config.DELTA_LENIENT  # Margin of the minimal cell (0.04; user, 2026-12-09); manifest column delta
 
 # Seeds of step 7 to run (step 7: 0..2). One seed only (user, 2026-12-07: run time on the laptop; the seed variance at
 # the minimal cell is covered by the sample order robustness trials). Seed 0: model seed = the step-7 seed-0 atom
@@ -114,10 +117,9 @@ MANIFEST = 'benchmark_local.csv'
 
 # ### Manifest #########################################################################################################
 
-def minimal_cells(path, stable):
-    """{(runner, dataset): (n_samples, n_events) or None} of the pooled minimal cells (primary criterion)."""
-    with open(path) as f:
-        mc = json.load(f)
+def minimal_cells(path, delta, stable):
+    """{(runner, dataset): (n_samples, n_events) or None} of the pooled minimal cells at the margin delta."""
+    mc = minimal_configs_entry(path, delta)
     key = 'stable' if stable else 'unstable'
     cells = {}
     for runner, per_dataset in mc['methods'].items():
@@ -141,7 +143,7 @@ def atom_stem(split, seed):
 
 
 def write_manifest(out, configs_path):
-    cells = minimal_cells(configs_path, STABLE)
+    cells = minimal_cells(configs_path, MINIMAL_DELTA, STABLE)
     sizes = dict((d, tdr.sample_sizes(d)) for d in DATASETS)
     rows, index, report = [], 0, OrderedDict()
     # Dataset outermost (config.DATASETS order, BLAST110 last), method inside: 'run' follows this order across the
@@ -162,12 +164,13 @@ def write_manifest(out, configs_path):
                     selected = order if ns == 'all' else order[:ns]
                     n_train = sum(sizes[dataset][s] if ne == 'all' else min(sizes[dataset][s], ne) for s in selected)
                     rows.append([index, '{}__{}__{}'.format(method, dataset, atom_stem(split, seed)), method, runner,
-                                 dataset, split, seed, ns, ne, source, STABLE, len(train), len(selected), n_train,
-                                 cid, psource, json.dumps(params, sort_keys=True), json.dumps(None)])
+                                 dataset, split, seed, ns, ne, source, STABLE, delta_key(MINIMAL_DELTA), len(train),
+                                 len(selected), n_train, cid, psource, json.dumps(params, sort_keys=True),
+                                 json.dumps(None)])
                     index += 1
     path = os.path.join(out, 'manifests', MANIFEST)
     save_csv(path, ['index', 'atom_id', 'method', 'runner', 'dataset', 'split', 'seed', 'n_samples', 'n_events',
-                    'cell_source', 'stable', 'n_train_samples_split', 'n_train_samples', 'n_train_events',
+                    'cell_source', 'stable', 'delta', 'n_train_samples_split', 'n_train_samples', 'n_train_events',
                     'config_id', 'param_source', 'params', 'train_downsampling'], rows)
     print('{:<8} {}'.format('method', '  '.join('{:>12}'.format(d) for d in DATASETS)))
     for method in METHODS:
@@ -215,6 +218,7 @@ def run_atom(row, out, smoke=False):
         ('atom_id', row['atom_id']), ('method', method), ('runner', runner_name), ('env', env), ('device', device),
         ('dataset', dataset), ('split', split), ('seed', seed), ('split_column', column),
         ('n_samples', ns), ('n_events', ne), ('cell_source', row['cell_source']), ('stable', row['stable']),
+        ('delta', row['delta']),
         ('config_id', row['config_id']), ('param_source', row['param_source']), ('params', params),
         ('status', 'started'), ('phase', 'fit'), ('error', None), ('stratified', tdr.STRATIFIED), ('smoke', smoke),
         ('save_labels', SAVE_LABELS), ('save_proba', SAVE_PROBA),
