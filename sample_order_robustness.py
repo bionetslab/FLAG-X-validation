@@ -292,7 +292,9 @@ def run_atom(array, row, out, attempt, smoke=False):
             print('WARNING: running in env {!r}, array {!r} expects {!r}'.format(
                 info['metadata']['conda_env'], array, env))
         threads = n_threads()
-        gpu = device == 'gpu'
+        # Device actually used: a GPU array run on a node without GPU (Woody) trains on the CPU
+        gpu = device == 'gpu' and bool(info['metadata']['gpus'])
+        info['device'] = 'gpu' if gpu else 'cpu'
 
         roles = load_split(dataset, column)
         order = sample_order(scheme, dataset, split, trial, roles['train'])
