@@ -40,7 +40,7 @@ Hyperparameters (D6): as step 8 (training_data_requirements.frozen_params): Imst
 the consensus config, SOM n_epochs = 100 (PARAM_OVERRIDES); frozen into the manifest.
 
 Tasks (SLURM array):
-    One array per (env, cpu/gpu) as in step 8: sklearn_cpu (rf, hgb), flagx_cpu (som), flagx_gpu (mlp); one manifest
+    One array per (env, runners), all on CPU: sklearn_cpu (rf, hgb), flagx_cpu (som), mlp_cpu (mlp); one manifest
     and one SLURM script (slurm_scripts/ppa_<array>.sh) per array. One array task = (runner, dataset, outer split,
     transformation) and runs its N_SEEDS x len(SCALINGS) atoms sequentially in this process (seeds = replicates of
     the condition; the scalings of a seed share the training data, which is loaded once). Array task i runs the
@@ -127,11 +127,11 @@ SAVE_PROBA = False  # Also the probabilities (only with SAVE_LABELS)
 SEED_KEY = 'preproc_ablation'  # Prefix of the data seeds (sample order, event order, join)
 STEP7_SEED_KEY = 'benchmark'  # Prefix of the model seed (= step 7)
 
-# Array = one SLURM array job per (env, cpu/gpu): env, device, runners (as training_data_requirements.py)
+# Array = one SLURM array job per (env, runners): env, device, runners (as training_data_requirements.py; the MLP on CPU)
 ARRAYS = OrderedDict([
     ('sklearn_cpu', ('fx_sklearn', 'cpu', ['rf', 'hgb'])),
     ('flagx_cpu', ('fx_flagx_cpu', 'cpu', ['som'])),
-    ('flagx_gpu', ('fx_flagx_gpu', 'gpu', ['mlp'])),
+    ('mlp_cpu', ('fx_flagx_cpu', 'cpu', ['mlp'])),
 ])
 
 SMOKE = {'n_train': 2, 'n_events': 1000, 'n_test': 2, 'test_frac': 0.01}  # --smoke
@@ -315,7 +315,9 @@ def run_atom(array, row, out, smoke=False, cache=None):
             print('WARNING: running in env {!r}, array {!r} expects {!r}'.format(
                 info['metadata']['conda_env'], array, env))
         threads = n_threads()
-        gpu = device == 'gpu'
+        # Device actually used: a GPU array run on a node without GPU trains on the CPU
+        gpu = device == 'gpu' and bool(info['metadata']['gpus'])
+        info['device'] = 'gpu' if gpu else 'cpu'
         if runner.input_arm(params) != 'shared':
             raise ValueError('{}: input arm {!r}; the ablation replaces the shared input only'.format(
                 runner_name, runner.input_arm(params)))

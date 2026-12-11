@@ -31,19 +31,20 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
   → first ne_min events; join shuffle), a fresh draw, not the step-8 trials that selected the cell; model seed
   `derive_seed('benchmark', runner, dataset, split, seed)` = step 7. The draws are reproducible across processes, envs
   and task grouping (sha256 seeds, numpy `RandomState`). Methods with the same cell see the same data, nested otherwise.
-  Model fits are not bit-identical on rerun for SOM (non-deterministic training) and MLP on GPU.
+  Model fits are not bit-identical on rerun for SOM (non-deterministic training).
 - **Hyperparameters:** as step 8 (`tdr.frozen_params`: Imstat per outer split, others consensus, SOM 100 epochs),
   tuned on the default input and fixed for all arms. **Limitation:** an arm may be disadvantaged by parameters tuned
   for another input (e.g. MLP learning rate on unscaled / untransformed data); state with the results.
-- **Execution:** arrays and resources as step 8 (sklearn_cpu: rf, hgb in `fx_sklearn`; flagx_cpu: som;
-  flagx_gpu: mlp; Woody 4 cores `icx`, TinyGPU RTX 2080 Ti), so times compare with step 8. One array task =
+- **Execution:** arrays as step 8 (sklearn_cpu: rf, hgb in `fx_sklearn`; flagx_cpu: som), but the MLP on CPU
+  (mlp_cpu in `fx_flagx_cpu`; 2026-12-11, user: the GPU was barely used, small model and batches, and the admin
+  flagged the TinyGPU jobs). All on Woody 4 cores `icx`; times compare with step 8 except the MLP (step 8: GPU). One array task =
   runner × dataset × split × transformation, running 3 seeds × 3 scalings = 9 atoms (seeds are replicates of a
   condition and belong into one task; the scalings of a seed share the training data, loaded once per task and seed).
   Considered and rejected: one atom per task (27,900 tasks; sklearn_cpu 13,950 > MaxArraySize 10,000; per-task
   overhead larger than many fits); one task per runner × dataset × split × seed with all 48 arms (shares the
   training data across all arms, but up to 48 atoms per task can exceed 24 h, needs the step-8 time-left / resubmit
   logic, and one crash costs many atoms).
-  22,500 atoms in 2,500 tasks (sklearn_cpu 1,250, flagx_cpu 625, flagx_gpu 625).
+  22,500 atoms in 2,500 tasks (sklearn_cpu 1,250, flagx_cpu 625, mlp_cpu 625).
 - **Eval compatibility:** manifest `method` = variant `<runner>__<pp_id>` (e.g. `rf__asinh-cf150__zscore`), `runner`
   separate, `train_downsampling` = null → `benchmark.atom_paths` and `benchmark_eval.py` work unchanged (checked on
   the smoke run). For the later eval: `eval_helpers.cap_hit` keys on the method name (variants get None, map to
