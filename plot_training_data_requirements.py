@@ -4,28 +4,21 @@ outputs of training_data_requirements_eval.py. Scores: macro F1, binary datasets
 ('F1 macro' / 'F1 binary' in the axis labels). Only the scope 'pooled' (all outer folds, trial means); only eligible
 cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a line has a gap there).
 
-    delta_main.pdf   main figure (as legacy fig5_num_samples, as paired differences): one panel per dataset
-                     (GRID_DATASETS order, GRID_COLS per row, legend in the free panels);
-                     x = training samples (cells with MAIN_EVENTS events per sample, the same cap for all methods:
-                     with all events the larger cells exceed the budget; cells with the same training data as all
-                     events, i.e. the cap is at least the largest selected sample, from the all-events cells), y = mean paired difference d =
-                     score(cell) - score(full-data model) over the test samples (trial means, all folds pooled) with
-                     its 95 % bootstrap CI (band; patients resampled, donors for Imstat); one line per method of
-                     MAIN_METHODS (method colors); solid line at 0 (= full-data model), dotted line at -delta (PRIMARY_DELTA); bottom right
-                     corner: 'All data: x | y | ...' = each method's full-data score (step 7, seed means, mean over
-                     all test samples; 3 decimals, method colors); a line cut off by the resource budget (larger
-                     cells not eligible because of a timeout / OOM / cutoff skip / post-hoc budget) ends with a
-                     cross. One y-range for all panels (from MAIN_YMIN; R4.5: no truncated, differing axes).
     delta_per_events.pdf   one row per dataset, one column per method; x = training samples, y = mean paired
                      difference d = score(cell) - score(full-data model) over the test samples, with its 95 % CI
-                     (band); one line per events cap (a line cut off by the resource budget ends with a cross, as in
-                     delta_main.pdf); line at 0 annotated with the full-data score (3 decimals);
-                     dotted line at -delta (PRIMARY_DELTA); red ring = minimal cell (paired non-inferiority
-                     at delta: lower CI bound > -delta; greedy: fewest samples, then fewest events; STABLE). One
-                     common y-range D_YLIM (lower values are cut off).
+                     (band); one line per events cap (a line cut off by the resource budget, i.e. larger cells not
+                     eligible because of a timeout / OOM / cutoff skip / post-hoc budget, ends with a cross); line at 0
+                     annotated with the full-data score (3 decimals); lines at -delta for the SENS_DELTAS margins
+                     (config.DELTA dotted, config.DELTA_LENIENT dashed); minimal
+                     cells (paired non-inferiority at delta: lower CI bound > -delta; greedy: fewest samples, then
+                     fewest events; STABLE) per MINIMAL_DELTAS margin, as open red markers on top of the lines (circle at
+                     PRIMARY_DELTA, square at config.DELTA_LENIENT) and a vertical line in the color of their events
+                     cap behind everything else, its number of training
+                     samples at its base (right of the line, same color, white outline;
+                     raised by one line where two numbers would overlap). One common y-range D_YLIM (lower values are cut off).
     delta_sensitivity.pdf   greedy minimal cell over the margin delta, exact (delta_steps.csv: the cell changes
                      exactly at the critical margins delta_crit of the cells, no delta grid); log axis SENS_XLIM:
-                     panels A-J one per dataset (layout as delta_main.pdf, centered titles), y = its training samples
+                     panels A-J one per dataset (GRID_DATASETS order, GRID_COLS per row, centered titles), y = its training samples
                      ('Training samples'), x = 'Non-inferiority margin δ'; one step line per method; vertical lines at
                      the SENS_DELTAS margins (config.DELTA dotted, config.DELTA_LENIENT dashed). No line where no cell
                      passes. Panels K / L (the free panels of the last row, one per SENS_DELTAS margin): per method a
@@ -43,9 +36,9 @@ cells (all 5 folds x 3 trials in budget and ok); other cells are not drawn (a li
                      symlog, so 0 is shown), y = Δ = mean over the fold's test samples of (atom score - full-data score); color =
                      training samples. Points below SCATTER_YMIN are drawn at it as open markers. r_S = Spearman
                      correlation of the panel's points, descriptive only (no p-value: the points share test samples
-                     and nested training data, so they are not independent). Lines at 0 and -delta.
+                     and nested training data, so they are not independent). Lines at 0 and at -delta for the SENS_DELTAS margins (as delta_per_events.pdf).
 
-Training samples axis (x of delta_main / delta_per_events, y of delta_sensitivity): log2 scale, ticks = powers of 2;
+Training samples axis (x of delta_per_events, y of delta_sensitivity): log2 scale, ticks = powers of 2;
 'all' = all training samples of the fold, drawn at the mean number of training samples per fold (split CSVs: Imstat 100,
 Flowcyt 24, LT 78.4, BLAST110 76-86) as a triangle; an open triangle at d = 0 marks the full-data model where the cell
 (all samples, cap) is the step-7 model itself (cap >= every sample's events; full_alias). x-range shared within the
@@ -65,7 +58,7 @@ Usage:
 
 Inputs: <in>/curves.csv, <in>/minimal.csv, <in>/delta_steps.csv, <in>/sample_scores.csv, <in>/atoms.csv,
     <in>/train_class_counts/<dataset>.csv
-Outputs: <out>/delta_main.pdf, <out>/delta_per_events.pdf, <out>/delta_sensitivity.pdf, <out>/minority_scatter.pdf
+Outputs: <out>/delta_per_events.pdf, <out>/delta_sensitivity.pdf, <out>/minority_scatter.pdf
 """
 
 import argparse
@@ -77,13 +70,13 @@ import pandas as pd
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.offsetbox import AnchoredOffsetbox, HPacker, TextArea
+from matplotlib.text import Annotation
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 from scipy.stats import spearmanr
 
 from config import (DATA_CURATED, DATA_SPLITS, RESULTS, FIGURES, PLOT_DATASETS, DATASET_NAMES, PLOT_METHODS, METHOD_NAMES,
-                    METHOD_COLORS, DATASET_COLORS, PAGE_WIDTH, PAGE_HEIGHT, PLOT_RC, FONT_ANNOT, FONT_MIN, FONT_PANEL, DELTA,
-                    DELTA_LENIENT)
+                    METHOD_COLORS, DATASET_COLORS, PAGE_WIDTH, PAGE_HEIGHT, PLOT_RC, FONT_ANNOT, FONT_LABEL, FONT_MIN, FONT_PANEL,
+                    DELTA, DELTA_LENIENT)
 from training_data_requirements import N_EVENTS, N_SAMPLES
 
 # Final printed size: every figure is PAGE_WIDTH wide and at most PAGE_HEIGHT tall, font sizes FONT_* (config.py)
@@ -96,12 +89,9 @@ OUT_DIR = os.path.join(FIGURES, 'training_data_requirements')
 
 PRIMARY_DELTA = DELTA  # Margin of the minimal cell in delta_per_events.pdf
 STABLE = True  # Minimal cell with the stability rule (primary since 2026-12-04, user)
-MAIN_EVENTS = 300000 # 100000  # Events per training sample of delta_main.pdf (an N_EVENTS value or 'all')
-MAIN_YMIN = -0.2  # Lower end of the y-axis of delta_main.pdf (lower values are cut off); None: from the data
-MAIN_METHODS = ['rf', 'mlp']
-CUT_MS, CUT_MEW = 3.5, 0.9  # Cross at the end of a line cut off by the resource budget (delta_main.pdf)  # Methods in delta_main.pdf (drawn in the order of config.PLOT_METHODS)
-# Panel order of delta_main.pdf and delta_sensitivity.pdf (GRID_COLS per row; legend in the free panels of the last
-# row): differs from config.PLOT_DATASETS so that rows pair the datasets
+CUT_MS, CUT_MEW = 3.5, 0.9  # Cross at the end of a line cut off by the resource budget
+# Panel order of delta_sensitivity.pdf (GRID_COLS per row): differs from config.PLOT_DATASETS so that rows pair the
+# datasets
 GRID_DATASETS = ['imstat', 'flowcyt', 'lt1', 'lt2', 'blast110_p1', 'blast110_p2', 'lt1b', 'lt2b', 'blast110_p3',
                  'blast110_p4']
 GRID_COLS = 4
@@ -118,20 +108,26 @@ ALL_MARKER, ALL_MS = '^', 2.6  # 'all' training samples (drawn at the mean numbe
 X_LABELS = [str(v) if v in X_TICK_LABELED else '' for v in X_GRID]
 EVENT_LABELS = {100: '100', 300: '300', 1000: '1k', 3000: '3k', 10000: '10k', 30000: '30k', 100000: '100k',
                 300000: '300k', 'all': 'all'}
-EVENT_CMAP = plt.get_cmap('magma')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (smallest) to [1] ('all')
-EVENT_CMAP_RANGE = (0.0, 0.8)
+EVENT_CMAP = plt.get_cmap('viridis')  # Color of the events cap, from EVENT_CMAP_RANGE[0] (smallest) to [1] ('all')
+EVENT_CMAP_RANGE = (0.0, 0.9)
 SENS_XLIM = (0.001, 0.1)  # delta range of delta_sensitivity.pdf (steps outside are cut off)
-SENS_DELTAS = [(DELTA, ':'), (DELTA_LENIENT, '--')]  # delta_sensitivity.pdf: margins marked (line style) and summarized; primary first
+SENS_DELTAS = [(DELTA, ':'), (DELTA_LENIENT, '--')]  # Margins marked (line style; -delta lines in delta_per_events / minority_scatter) and summarized in delta_sensitivity.pdf; primary first
 SUMMARY_BOX_ALPHA = 0.4  # Summary panels: box opacity (the dataset points lie behind the boxes)
 SUMMARY_JITTER = 0.15  # Summary panels: horizontal jitter of the dataset points (half width, in box widths)
 D_YLIM = (-0.2, 0.05)  # y-range of delta_per_events.pdf
-SHOW_CI = True  # CI bands in delta_per_events.pdf (delta_main.pdf always has them)
-MINIMAL_COLOR = '#CC3311'  # Ring of the minimal cell in delta_per_events.pdf
-FULL_LABEL_COLOR = '0.3'  # 'All data:' and the separators of the full-data scores in the Δ figures
+SHOW_CI = True  # CI bands in delta_per_events.pdf
+# delta_per_events.pdf: minimal cells as open MINIMAL_COLOR markers on top of the lines, one shape per margin, each
+# (delta, marker, marker size), plus a vertical line in the color of their events cap behind everything else
+MINIMAL_COLOR = '#CC3311'
+MINIMAL_DELTAS = [(PRIMARY_DELTA, 'o', 5.5), (DELTA_LENIENT, 's', 5.5)]
+MINIMAL_MEW = 1.2
+MINIMAL_VLINE_LW = 0.5
+VLINE_LABEL_GAP = 3.0  # Labels of the vertical lines: a label closer than this (pt) to its left neighbour is raised one line
 LW = 0.8
 MS = 1.8  # Marker size
 GRID_COLOR = '0.9'
-SAMPLES_CMAP = plt.get_cmap('viridis')  # minority_scatter.pdf: color = training samples (1 ... all)
+SAMPLES_CMAP = plt.get_cmap('magma')  # minority_scatter.pdf: color = training samples (1 ... all), from
+SAMPLES_CMAP_RANGE = (0.0, 0.85)  # SAMPLES_CMAP_RANGE[0] (1 sample) to [1] ('all'; magma's top end is near white)
 SCATTER_YMIN = -0.3  # minority_scatter.pdf: lower end of the y-axis; lower points are drawn at it as open markers
 SCATTER_MS = 2.0  # Marker size (points^2 for scatter: SCATTER_MS ** 2)
 
@@ -210,6 +206,12 @@ def sci_label(v):
     return '$10^{{{}}}$'.format(e) if m == '1' else '${} \\times 10^{{{}}}$'.format(m, e)
 
 
+def samples_color(v):
+    """minority_scatter.pdf: color of the position v (0 = 1 sample ... 1 = 'all') in X_GRID, within SAMPLES_CMAP_RANGE."""
+    lo, hi = SAMPLES_CMAP_RANGE
+    return SAMPLES_CMAP(lo + (hi - lo) * np.asarray(v, dtype=float))
+
+
 def event_color(ne):
     lo, hi = EVENT_CMAP_RANGE
     return EVENT_CMAP(lo + (hi - lo) * N_EVENTS.index(ne) / (len(N_EVENTS) - 1.0))
@@ -257,27 +259,12 @@ def setup_x(ax, dataset, labels=True):
     ax.set_axisbelow(True)
 
 
-def annotate_full(ax, items, corner=False):
-    """
-    Full-data scores in a Δ panel (3 decimals): items = [(score, color)], one per method. Default: the numbers only,
-    above the y = 0 line at the left end; corner=True: 'All data: x | y | ...' in the bottom right corner, each number
-    in its color.
-    """
+def annotate_full(ax, items):
+    """Full-data score in a Δ panel (3 decimals): items = [(score, color)], the numbers above the y = 0 line at the left end."""
     stroke = [pe.withStroke(linewidth=1.5, foreground='white')]
-    if not corner:  # One line of text at the 0 line (one color: the first item's)
-        ax.annotate(' | '.join('{:.3f}'.format(v) for v, _ in items), xy=(0.02, 0),
-                    xycoords=('axes fraction', 'data'), xytext=(0, 1), textcoords='offset points', ha='left',
-                    va='bottom', fontsize=FONT_MIN, color=items[0][1], zorder=5, path_effects=stroke)
-        return
-    parts = [TextArea('All data:', textprops=dict(fontsize=FONT_MIN, color=FULL_LABEL_COLOR, path_effects=stroke))]
-    for k, (v, color) in enumerate(items):
-        if k:
-            parts.append(TextArea('|', textprops=dict(fontsize=FONT_MIN, color=FULL_LABEL_COLOR)))
-        parts.append(TextArea('{:.3f}'.format(v), textprops=dict(fontsize=FONT_MIN, color=color, path_effects=stroke)))
-    box = AnchoredOffsetbox(loc='lower right', child=HPacker(children=parts, pad=0, sep=2), pad=0.1, borderpad=0.4,
-                            frameon=False)
-    box.set_zorder(5)
-    ax.add_artist(box)
+    ax.annotate(' | '.join('{:.3f}'.format(v) for v, _ in items), xy=(0.02, 0),
+                xycoords=('axes fraction', 'data'), xytext=(0, 1), textcoords='offset points', ha='left',
+                va='bottom', fontsize=FONT_MIN, color=items[0][1], zorder=5, path_effects=stroke)
 
 
 def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None, atoms=None):
@@ -301,15 +288,30 @@ def event_lines(ax, c, col, lo=None, hi=None, rows=None, dataset=None, atoms=Non
             ax.fill_between(g['x'], g[lo], g[hi], color=color, alpha=0.15, lw=0)
 
 
-def event_legend(fig, extra):
-    handles = [Line2D([], [], color=event_color(ne), lw=LW, marker='o', ms=MS, label='all' if ne == 'all' else sci_label(ne))
-               for ne in N_EVENTS] + extra
-    # Two rows: the events caps, then the other entries (pads to len(N_EVENTS) columns; legend fills column-wise)
+def event_legend(fig, rows, spill=()):
+    """
+    Legend beneath the figure: a grid of len(N_EVENTS) equally wide columns; first row the events caps, then the given
+    rows (None = blank spot, rows padded with blanks). Entries in spill are drawn with their label outside the grid, so
+    a label longer than a column runs into the next (blank) spot without widening the columns.
+    """
     n = len(N_EVENTS)
-    extra = handles[n:] + [Line2D([], [], ls='', label='')] * (n - len(handles[n:]))
-    handles = [h for pair in zip(handles[:n], extra) for h in pair]
-    fig.legend(handles=handles, loc='outside lower center', ncol=n, frameon=False,
-               title='Events per training sample', columnspacing=1.0, handlelength=1.5)
+    blank = lambda: Line2D([], [], ls='', label='')
+    rows = [[Line2D([], [], color=event_color(ne), lw=LW, marker='o', ms=MS,
+                    label='all' if ne == 'all' else sci_label(ne)) for ne in N_EVENTS]] + \
+           [[h if h is not None else blank() for h in r] for r in rows]
+    for r in rows:
+        r += [blank() for _ in range(n - len(r))]
+    handles = [h for col in zip(*rows) for h in col]  # The legend fills column-wise
+    texts = {id(h): h.get_label() for h in spill}
+    for h in spill:
+        h.set_label(' ')  # Label drawn below; ' ' keeps the entry (empty labels are dropped from the legend)
+    leg = fig.legend(handles=handles, loc='outside lower center', ncol=n, frameon=False,
+                     title='Events per training sample', columnspacing=1.0, handlelength=1.5)
+    leg._legend_handle_box.mode = 'equal'  # Columns equally wide (matplotlib: the packer of the columns)
+    for h, lt in zip(handles, leg.get_texts()):
+        if id(h) in texts:  # Label at the place of the blank legend text
+            fig.add_artist(Annotation(texts[id(h)], xy=(0, 0), xycoords=lt, ha='left', va='bottom',
+                                      fontsize=FONT_LABEL))
 
 
 def row_col_labels(axes, datasets, methods, ylabel, xlabel=True):
@@ -335,34 +337,6 @@ def panel_grid(curves, row_height, sharex=True, **kwargs):
     return datasets, fig, axes
 
 
-def grid_legend(fig, axes, n_used, handles, title=None):
-    """Removes the unused panels; legend in one axis spanning the free panels of the last row (else below)."""
-    n_rows, n_cols = axes.shape
-    n_free = n_rows * n_cols - n_used
-    for ax in axes.ravel()[n_used:]:
-        ax.remove()
-    if n_free:
-        lax = fig.add_subplot(axes[0, 0].get_gridspec()[n_rows - 1, n_cols - n_free:])
-        lax.axis('off')
-        lax.legend(handles=handles, loc='center', frameon=False, title=title)
-    else:
-        fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False, title=title)
-
-
-def curves_at_events(curves, n_events):
-    """
-    Curve rows (all scopes) at one events cap. A cell the manifest dropped in every lane (the cap is at least the
-    largest selected training sample, so the training data equal those of (n_samples, 'all')) is taken from the
-    (n_samples, 'all') row, e.g. the whole curve for datasets whose samples all have fewer events than the cap.
-    """
-    keys = ['scope', 'method', 'dataset', 'n_samples']
-    at = curves[curves['n_events'] == n_events]
-    alt = curves[curves['n_events'] == 'all']
-    have = set(map(tuple, at[keys].to_numpy()))
-    fill = alt[[k not in have for k in map(tuple, alt[keys].to_numpy())]]
-    return pd.concat([at, fill], ignore_index=True)
-
-
 def budget_cut(cur, atoms, method, dataset):
     """
     x position of the last eligible cell of one curve (pooled rows at one events cap, incl. ineligible ones) if the
@@ -385,94 +359,78 @@ def budget_cut(cur, atoms, method, dataset):
     return last if over.any() else None
 
 
-def plot_delta_main(curves, samples, atoms, path, n_events, methods):
+def vline_labels(ax, vlines):
     """
-    Main figure (n_events events per sample for all methods), one panel per dataset (GRID_DATASETS order), one line
-    per method of `methods`: the mean paired difference d to the full-data model with its CI, lines at 0 and -delta,
-    the full-data scores in the bottom right corner. A line cut off by the resource budget (budget_cut) ends with a
-    cross instead of a dot.
+    Training samples at the base of the minimal cells' vertical lines ({x: (n_samples, color)}), right of the line in
+    its color with a white outline (may cross a neighbouring line). Returns the labels, left to right, for
+    unstack_labels.
     """
-    cur = curves_at_events(curves, n_events)
-    cur = cur[cur['scope'] == 'pooled']
-    c = pooled(cur)
-    methods = [m for m in PLOT_METHODS if m in methods and m in set(curves['method'])]
-    c = c[c['method'].isin(methods)]
-    full = full_data_scores(samples)
-    col, lo, hi = 'mean_d', 'ci_low', 'ci_high'
-    datasets, fig, axes = panel_grid(curves, 0.18 * PAGE_HEIGHT, sharex=False, sharey=True)
-    n_cols = GRID_COLS
-    axes2d, axes = axes, axes.ravel()
-    # One range for all panels: from MAIN_YMIN (lower values are cut off; None: the lowest CI bound, at least -2
-    # delta) up to the highest CI bound (at least delta)
-    ymin = MAIN_YMIN if MAIN_YMIN is not None else min(np.floor(np.nanmin(c[lo]) * 50) / 50.0, -2 * PRIMARY_DELTA)
-    ylim = (ymin, max(np.ceil(np.nanmax(c[hi]) * 50) / 50.0, PRIMARY_DELTA))
-    for k, d in enumerate(datasets):
-        ax = axes[k]
-        ax.axhline(0, color='0.3', lw=0.5)
-        ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
-        for m in methods:
-            g = c[(c['dataset'] == d) & (c['method'] == m)]
-            color = METHOD_COLORS[m]
-            cut = budget_cut(cur, atoms, m, d)
-            alias = full_alias(cur[(cur['dataset'] == d) & (cur['method'] == m)], d)
-            draw_curve(ax, g, col, color, cut, alias=alias)
-            ax.fill_between(g['x'], g[lo], g[hi], color=color, alpha=0.2, lw=0)
-        annotate_full(ax, [(full.loc[(m, d), 'mean'], METHOD_COLORS[m]) for m in methods if (m, d) in full.index],
-                      corner=True)
-        setup_x(ax, d)  # x tick labels on every panel, no x-axis label
-        ax.set_ylim(*ylim)
-        ax.set_title(DATASET_NAMES[d])
-        ax.set_ylabel('Δ ' + score_label(d))
-        ax.text(-0.02, 1.02, chr(ord('A') + k), transform=ax.transAxes, fontsize=FONT_PANEL, fontweight='bold',
-                ha='right', va='bottom')
-    handles = [Line2D([], [], color=METHOD_COLORS[m], lw=LW, marker='o', ms=MS, label=METHOD_NAMES[m])
-               for m in methods]
-    handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
-                Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, label='all training samples'),
-                Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
-                       label='all data'),
-                Line2D([], [], color='0.3', ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, label='budget limit')]
-    title = '{} events per training sample'.format('All' if n_events == 'all' else sci_label(n_events))
-    grid_legend(fig, axes2d, len(datasets), handles, title)
-    fig.savefig(path)
-    plt.close(fig)
+    return [ax.annotate(str(vlines[x][0]), xy=(x, 0), xycoords=('data', 'axes fraction'), xytext=(1.5, 1.5),
+                        textcoords='offset points', ha='left', va='bottom', fontsize=FONT_MIN, color=vlines[x][1],
+                        zorder=5, path_effects=[pe.withStroke(linewidth=1.5, foreground='white')])
+            for x in sorted(vlines)]
+
+
+def unstack_labels(fig, groups):
+    """Raises a label one text line above its left neighbour if they overlap or nearly touch (after the final layout)."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for labels in groups:
+        for prev, cur in zip(labels, labels[1:]):
+            pad = VLINE_LABEL_GAP * fig.dpi / 72.0
+            if prev.get_window_extent(renderer).padded(pad).overlaps(cur.get_window_extent(renderer)):
+                cur.set_position((1.5, prev.get_position()[1] + FONT_MIN * 1.2))
 
 
 def plot_delta_per_events(curves, minimal, samples, atoms, path):
-    """Mean paired difference to the full-data model per events cap, with the minimal cell at PRIMARY_DELTA."""
+    """Mean paired difference to the full-data model per events cap, with the minimal cells at MINIMAL_DELTAS."""
     c = pooled(curves)
     full = full_data_scores(samples)
     datasets, methods = datasets_methods(curves)
-    mn = minimal[(minimal['scope'] == 'pooled') & (minimal['criterion'] == 'noninf')
-                 & np.isclose(minimal['delta'], PRIMARY_DELTA) & (minimal['order'] == 'greedy')
+    mn = minimal[(minimal['scope'] == 'pooled') & (minimal['criterion'] == 'noninf') & (minimal['order'] == 'greedy')
                  & (minimal['stable'].astype(bool) == STABLE) & minimal['found'].astype(bool)]
     fig, axes = plt.subplots(len(datasets), len(methods), figsize=(PAGE_WIDTH, PAGE_HEIGHT), sharex=False,
                              sharey=True, constrained_layout=True, squeeze=False)
+    labels = []  # Per panel the labels of the vertical lines
     for i, d in enumerate(datasets):
         for j, m in enumerate(methods):
             ax = axes[i, j]
             ax.axhline(0, color='0.3', lw=0.5)
-            ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
+            for delta, ls in SENS_DELTAS:  # -delta lines
+                ax.axhline(-delta, color='0.3', lw=LW, ls=ls)
             g = c[(c['dataset'] == d) & (c['method'] == m)]
             rows = curves[(curves['scope'] == 'pooled') & (curves['dataset'] == d) & (curves['method'] == m)]
             event_lines(ax, g, 'mean_d', 'ci_low', 'ci_high', rows=rows, dataset=d, atoms=atoms)
-            r = mn[(mn['dataset'] == d) & (mn['method'] == m)]
-            if len(r):
-                r = r.iloc[0]
-                ax.plot(x_val(r['n_samples'], d), r['mean_d'], 'o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
-                        zorder=4)
+            vlines = {}  # x -> (training samples, color) of the minimal cells' vertical lines
+            for delta, marker, ms in MINIMAL_DELTAS:
+                r = mn[(mn['dataset'] == d) & (mn['method'] == m) & np.isclose(mn['delta'], delta)]
+                if len(r):
+                    r = r.iloc[0]
+                    x = x_val(r['n_samples'], d)
+                    color = event_color(r['n_events'])
+                    ax.axvline(x, color=color, lw=MINIMAL_VLINE_LW, zorder=0.1)  # Below the grid
+                    vlines[x] = (r['n_samples'], color)
+                    ax.plot(x, r['mean_d'], marker, ms=ms, mfc='none', mec=MINIMAL_COLOR, mew=MINIMAL_MEW, zorder=6)
             if (m, d) in full.index:
                 annotate_full(ax, [(full.loc[(m, d), 'mean'], '0.2')])
             setup_x(ax, d)  # x tick labels on every panel, no x-axis label
             ax.set_ylim(*D_YLIM)
+            labels.append(vline_labels(ax, vlines))
     row_col_labels(axes, datasets, methods, lambda d: 'Δ ' + score_label(d), xlabel=False)
-    event_legend(fig, [Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, label='all samples'),
-                       Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
-                              label='all data'),
-                       Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
-                       Line2D([], [], color='0.3', ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, label='budget limit'),
-                       Line2D([], [], ls='', marker='o', ms=5.5, mfc='none', mec=MINIMAL_COLOR, mew=1.2,
-                              label='minimal')])
+    # Rows: the markers and the -delta lines, then the minimal cells in every second spot (their labels are longer
+    # than a column and run into the blank spot next to them)
+    minimal_row = []
+    for delta, marker, ms in MINIMAL_DELTAS:
+        minimal_row += [Line2D([], [], ls='', marker=marker, ms=ms, mfc='none', mec=MINIMAL_COLOR, mew=MINIMAL_MEW,
+                               label='minimal at δ = {:g}'.format(delta)), None]
+    event_legend(fig, [[Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, label='all samples'),
+                        Line2D([], [], color='0.3', ls='', marker=ALL_MARKER, ms=ALL_MS, mfc='white', mew=0.7,
+                               label='all data'),
+                        Line2D([], [], color='0.3', ls='', marker='x', ms=CUT_MS, mew=CUT_MEW, label='budget limit')]
+                       + [Line2D([], [], color='0.3', lw=LW, ls=ls, label='−δ = −{:g}'.format(delta))
+                          for delta, ls in SENS_DELTAS],
+                       minimal_row], spill=[h for h in minimal_row if h is not None])
+    unstack_labels(fig, labels)
     fig.savefig(path)
     plt.close(fig)
 
@@ -498,7 +456,7 @@ def minority_counts(in_dir, dataset):
 
 
 def panel_letter(ax, k):
-    """Bold panel letter k (0 = A) left above the panel (as delta_main.pdf)."""
+    """Bold panel letter k (0 = A) left above the panel."""
     ax.text(-0.02, 1.02, chr(ord('A') + k), transform=ax.transAxes, fontsize=FONT_PANEL, fontweight='bold',
             ha='right', va='bottom')
 
@@ -646,15 +604,16 @@ def plot_minority_scatter(curves, samples, in_dir, path):
         for j, m in enumerate(methods):
             ax = axes[i, j]
             ax.axhline(0, color='0.3', lw=0.5)
-            ax.axhline(-PRIMARY_DELTA, color='0.3', lw=LW, ls=':')
+            for delta, ls in SENS_DELTAS:  # -delta lines
+                ax.axhline(-delta, color='0.3', lw=LW, ls=ls)
             g = pts[(pts['dataset'] == d) & (pts['method'] == m)].copy()
             g['c'] = [x_pos(v) / norm for v in g['n_samples']]
             g = g.sort_values('c')  # More training samples drawn on top
             low = g['d'] < SCATTER_YMIN
-            ax.scatter(g.loc[~low, 'minority'], g.loc[~low, 'd'], s=SCATTER_MS ** 2, c=SAMPLES_CMAP(g.loc[~low, 'c']),
+            ax.scatter(g.loc[~low, 'minority'], g.loc[~low, 'd'], s=SCATTER_MS ** 2, c=samples_color(g.loc[~low, 'c']),
                        lw=0, alpha=0.6, rasterized=True)
             ax.scatter(g.loc[low, 'minority'], np.full(low.sum(), SCATTER_YMIN), s=SCATTER_MS ** 2,
-                       facecolors='none', edgecolors=SAMPLES_CMAP(g.loc[low, 'c']), lw=0.4, alpha=0.6, clip_on=False,
+                       facecolors='none', edgecolors=samples_color(g.loc[low, 'c']), lw=0.4, alpha=0.6, clip_on=False,
                        rasterized=True)
             if len(g) >= 3:
                 r = spearmanr(g['minority'], g['d'])[0]
@@ -675,10 +634,10 @@ def plot_minority_scatter(curves, samples, in_dir, path):
         axes[-1, j].set_xlabel('Minority count')
     shown = ['1', '2', '4', '8', '16', '32', '64', 'all']
     handles = [Line2D([], [], ls='', marker='o', ms=SCATTER_MS + 1, mec='none',
-                      mfc=SAMPLES_CMAP(X_GRID.index('all' if v == 'all' else int(v)) / norm), label=v) for v in shown]
-    handles += [Line2D([], [], color='0.3', lw=LW, ls=':', label='−δ = −{}'.format(PRIMARY_DELTA)),
-                Line2D([], [], ls='', marker='o', ms=SCATTER_MS + 1, mfc='none', mec='0.3', mew=0.4,
-                       label='below {}'.format(SCATTER_YMIN))]
+                      mfc=samples_color(X_GRID.index('all' if v == 'all' else int(v)) / norm), label=v) for v in shown]
+    handles += [Line2D([], [], ls='', marker='o', ms=SCATTER_MS + 1, mfc='none', mec='0.3', mew=0.4,
+                       label='below {:g}'.format(SCATTER_YMIN).replace('-', '−'))]  # Minus sign as in the tick labels
+    handles += [Line2D([], [], color='0.3', lw=LW, ls=ls, label='−δ = −{:g}'.format(delta)) for delta, ls in SENS_DELTAS]
     fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), frameon=False,
                title='Training samples', columnspacing=1.0, handlelength=1.0)
     fig.savefig(path, dpi=300)
@@ -697,7 +656,6 @@ def main(in_dir, out_dir):
     samples = read_table(os.path.join(in_dir, 'sample_scores.csv'))
     atoms = read_table(os.path.join(in_dir, 'atoms.csv'))
     figures = [
-        ('delta_main.pdf', lambda p: plot_delta_main(curves, samples, atoms, p, MAIN_EVENTS, MAIN_METHODS)),
         ('delta_per_events.pdf', lambda p: plot_delta_per_events(curves, minimal, samples, atoms, p)),
         ('delta_sensitivity.pdf', lambda p: plot_sensitivity(curves, steps, p)),
         ('minority_scatter.pdf', lambda p: plot_minority_scatter(curves, samples, in_dir, p)),
