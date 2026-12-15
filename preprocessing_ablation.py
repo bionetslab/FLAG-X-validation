@@ -155,9 +155,9 @@ def is_default(dataset, trafo, trafo_params, scaling):
             and scaling == 'none')
 
 
-def sample_order(dataset, split, seed, train):
+def sample_order(dataset, split, seed, train, seed_key=SEED_KEY):
     """Per-seed permutation of the outer training samples (the first n_min are used)."""
-    rng = np.random.RandomState(derive_seed(SEED_KEY, dataset, split, seed))
+    rng = np.random.RandomState(derive_seed(seed_key, dataset, split, seed))
     return [train[i] for i in rng.permutation(len(train))]
 
 
@@ -234,11 +234,12 @@ def load_json(path):
 
 # ### Training data ####################################################################################################
 
-def training_data(dataset, split, seed, train, ns, ne, labels):
+def training_data(dataset, split, seed, train, ns, ne, labels, seed_key=SEED_KEY):
     """
     Training data of a dataset x split x seed for the cell (ns, ne): the first ns samples of the seed's sample order,
     each the first ne events of its stratified event order (memory-mapped, only the selected rows are read), joined
     and shuffled. Returns (X, y, sample_ids, train_samples, stats); stats: per-sample sizes and class counts.
+    seed_key: prefix of the data seeds (also used by class_imbalance_ablation.py with its own key).
     """
     selected = train if ns == 'all' else train[:ns]
     Xs, ys, n_sample, n_sample_class = [], [], OrderedDict(), OrderedDict()
@@ -249,13 +250,13 @@ def training_data(dataset, split, seed, train, ns, ne, labels):
         if ne == 'all':
             X = np.asarray(X)
         else:
-            idx = np.sort(tdr.event_order(y, derive_seed(SEED_KEY, dataset, split, seed, s))[:ne])
+            idx = np.sort(tdr.event_order(y, derive_seed(seed_key, dataset, split, seed, s))[:ne])
             X, y = np.asarray(X[idx]), y[idx]
         n_sample_class[s] = OrderedDict((str(l), int(np.sum(y == l))) for l in labels)
         Xs.append(X)
         ys.append(y)
     X, y, sample_ids = join_samples(Xs, ys, selected, shuffle=True,
-                                    seed=derive_seed(SEED_KEY, dataset, split, seed, ns, ne, 'join'))
+                                    seed=derive_seed(seed_key, dataset, split, seed, ns, ne, 'join'))
     stats = OrderedDict([('n_train_events_sample', n_sample),  # Before downsampling
                          ('n_train_events', int(y.shape[0])),  # Used for training
                          ('n_train_events_per_class', OrderedDict((str(l), int(np.sum(y == l))) for l in labels)),

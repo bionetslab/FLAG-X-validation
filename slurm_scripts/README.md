@@ -160,3 +160,24 @@ python preprocessing_ablation.py missing sklearn_cpu     # tasks with never-star
 ```
 
 Atoms with a JSON are skipped (as step 7); a killed atom stays `started` (delete its JSON to rerun it). Logs: `results/preprocessing_ablation/logs/ppa_<array>/`.
+
+## Class imbalance ablation (`class_imbalance_ablation.py`, PLAN.md step 9, `working_notes/class_imbalance_ablation_plan.md`)
+
+One array task = (runner, dataset, outer split); it runs the 3 seeds × all arms sequentially in one process (RF / HGB / MLP: 21 atoms, 15 fits; SOM: 15 atoms, 9 fits; `prior` reuses the `none` fit). All arrays on Woody, 4 cores, `--constraint=icx`, `--time=24:00:00`.
+
+| Array | Script | Env | Cluster | Methods | Tasks | Atoms |
+|---|---|---|---|---|---|---|
+| `sklearn_cpu` | `cia_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 100 | 2100 |
+| `flagx_cpu` | `cia_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 50 | 750 |
+| `mlp_cpu` | `cia_mlp_cpu.sh` | `fx_flagx_cpu` | Woody | mlp | 50 | 1050 |
+
+Counts for `ALPHAS = [0.0, 0.5]`. The manifest needs the step-8 `minimal_configs.json`; adding an α adds atoms to the existing tasks (task count unchanged).
+
+```bash
+python class_imbalance_ablation.py manifest sklearn_cpu    # prints the number of tasks T (--array=0-<T-1>)
+sbatch slurm_scripts/cia_sklearn_cpu.sh                    # likewise cia_flagx_cpu.sh, cia_mlp_cpu.sh
+python class_imbalance_ablation.py status sklearn_cpu      # atoms per status, tasks not ok
+python class_imbalance_ablation.py missing sklearn_cpu     # tasks with never-started atoms -> sbatch --array=<range> ...
+```
+
+Atoms with a JSON are skipped; a killed atom stays `started` (delete its JSON to rerun it). Logs: `results/class_imbalance_ablation/logs/cia_<array>/`.

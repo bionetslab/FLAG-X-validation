@@ -4,13 +4,14 @@ Runner: FLAG-X MLP classifier (flagx.gating.MLPClassifier, flagx 0.2.1). Env fx_
 Grid params (mapped here to the flagx arguments):
     layer_sizes (list of int), n_epochs (int), batch_size (int) -> data_loader_params,
     lr, weight_decay (float; optional, torch default 0 if not given) -> optimizer_params (Adam),
-    class_weight (None or 'balanced') -> loss_params={'weight': ...} of CrossEntropyLoss,
+    class_weight (None, 'balanced' or {label: weight}) -> loss_params={'weight': ...} of CrossEntropyLoss,
     early_stopping (bool), validation_fraction (float), n_iter_no_change (int), tol (float) -> passed unchanged.
 - flagx has no seed argument: torch / numpy are seeded here before building and before fitting (flagx's internal
   train/val split is fixed to random_state=42). GPU runs are not bit-reproducible.
 - class_weight='balanced': n_events / (K * n_events_class) (sklearn definition), computed from the training labels in
   fit, in the order of the sorted classes (= flagx's internal labels 0..K-1), as a tensor on the model's device
-  (flagx does not move the loss to the device).
+  (flagx does not move the loss to the device). A dict {label: weight} (as sklearn's class_weight) gives the weights
+  directly; it must contain every training label (used by class_imbalance_ablation.py).
 """
 import numpy as np
 import torch
@@ -49,12 +50,19 @@ def build(params, seed, dataset, n_jobs):
 
 def fit(model, X, y, sample_ids):
     _seed(model.runner_seed_)
-    if model.runner_class_weight_ == 'balanced':
+    cw = model.runner_class_weight_
+    if cw is not None:
         classes, counts = np.unique(y, return_counts=True)
-        w = y.shape[0] / (classes.shape[0] * counts.astype(np.float64))
+        if cw == 'balanced':
+            w = y.shape[0] / (classes.shape[0] * counts.astype(np.float64))
+        elif isinstance(cw, dict):
+            missing = [c for c in classes.tolist() if c not in cw]
+            if missing:
+                raise ValueError('class_weight has no weight for the training labels {}'.format(missing))
+            w = np.array([cw[c] for c in classes.tolist()], dtype=np.float64)
+        else:
+            raise ValueError('class_weight must be None, "balanced" or a dict, got {!r}'.format(cw))
         model.loss_params = {'weight': torch.tensor(w, dtype=torch.float32, device=model.device)}
-    elif model.runner_class_weight_ is not None:
-        raise ValueError('class_weight must be None or "balanced", got {!r}'.format(model.runner_class_weight_))
     return model.fit(X, y)
 
 
