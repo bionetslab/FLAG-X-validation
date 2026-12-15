@@ -57,6 +57,7 @@ There is no test suite, linter, or build step.
 - Each part has an `OVERWRITE` flag and skips finished outputs.
 - Keep code simple and linear: one function per dataset/figure, small helpers only, no registries or frameworks.
 - Don't rerun the full curation or other long jobs unasked; the user runs them manually. Smoke-test on a subset and write test output to a scratch location.
+- Commit messages: one summary line, then a blank line and the `Co-Authored-By:` trailer; no body.
 
 ## Wrapper interface (`validation/gating/`)
 
