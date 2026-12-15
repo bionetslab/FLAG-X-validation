@@ -87,13 +87,13 @@ unchanged.
 - At α = 0 duplication is extreme for the rarest classes (Flowcyt, LT, Imstat); this is a property of full balancing
   on these data, not of the implementation.
 
-## Eval (`class_imbalance_ablation_eval.py`, later)
+## Eval (`class_imbalance_ablation_eval.py`, implemented 2026-12-15)
 - Part A: `benchmark_eval.main(..., pairwise=False)` (arm columns in `atoms.csv`).
 - Part B: every arm vs `none` per runner × dataset × metric (F1 / precision / recall; macro, binary = label 1): paired
   Δ per test sample (seed means), 95 % patient cluster bootstrap CI (10,000), decisions at `config.DELTA`; reuse
-  `preprocessing_ablation_eval.arm_delta_table` (arm vs `is_default`).
-- Part C: per-class Δ (precision / recall / F1 per class) with π_k and the duplication factor as context; descriptive.
+  `preprocessing_ablation_eval.arm_delta_table` (arm vs `is_default`) → `arm_deltas.csv`.
+- Part C: `arm_summary.csv` (default score, best / worst arm, decision counts), as the preprocessing ablation.
+- No per-class Δ (user, 2026-12-15).
 
 ## Open
-- Part C of the eval: yes / no.
 - No pilot (user, 2026-12-15): the full run is started directly.

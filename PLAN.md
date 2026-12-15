@@ -130,7 +130,8 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
 - probabilistic predictions / abstention behaviour: the probabilities are saved by the local run (`benchmark_local.py`, `predictions/` npz with `proba`), no extra training run needed,
 - class imbalance ablation (reviewer comments R1.4, R4.m4): `class_imbalance_ablation.py` (implemented 2026-12-11, `DONE.md`; plan `working_notes/class_imbalance_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell at `config.DELTA_LENIENT` (0.04); arms `none` (default), `prior` (threshold adjustment on the `none` model), `balanced` (resampling to the target class shares), `weighted` (class weights; not for the SOM), each at α = 0 (full balancing) and 0.5 (partial); LogReg / LDA-sklearn dropped (no minimal cell). Mirrors the preprocessing ablation (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, fresh training draw with seed key `class_imbalance_ablation`, identical for all arms); one task = runner × dataset × split (21 atoms, SOM 15); 3,900 atoms in 200 tasks (`slurm_scripts/cia_<array>.sh`, all Woody CPU).
   - [x] Script, SLURM scripts, smoke test (2026-12-11); α = 0.5 added, no pilot (user, 2026-12-15).
-  - [ ] Run; eval `class_imbalance_ablation_eval.py` (Part C open); figure script.
+  - [x] Eval `class_imbalance_ablation_eval.py` (2026-12-15, `DONE.md`): the tables of the preprocessing ablation eval (benchmark tables, every arm vs `none` per test sample, summary); no per-class deltas. Tested on smoke atoms.
+  - [ ] Run; figure script.
 
 ---
 

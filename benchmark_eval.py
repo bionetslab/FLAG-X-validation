@@ -133,10 +133,11 @@ OVERWRITE = False
 ID_COLS = ['method', 'dataset', 'split', 'seed', 'atom_id', 'config_id', 'train_downsampling']
 # Optional manifest columns passed through to atoms.csv (after param_source) if the manifest has them
 # (benchmark_local.py: runner and minimal cell; preprocessing_ablation.py: also the preprocessing arm;
-# all three: the stability flag of the minimal cell; sample_order_robustness.py: also the order scheme); the step-7
+# all three: the stability flag of the minimal cell; sample_order_robustness.py: also the order scheme;
+# class_imbalance_ablation.py: the arm and its alpha); the step-7
 # manifests have none of them
 CELL_COLS = ['runner', 'n_samples', 'n_events', 'cell_source', 'pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling',
-             'is_default', 'scheme', 'stable', 'delta']
+             'is_default', 'scheme', 'stable', 'delta', 'arm', 'alpha']
 
 
 # ---------------------------------------------------------------------------------------------------------------

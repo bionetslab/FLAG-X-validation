@@ -67,6 +67,9 @@ N_BOOT = 10000
 CI_LEVEL = 0.95
 METRICS = benchmark_eval.METRICS  # f1, prec, rec
 ARM_COLS = ['pp_id', 'trafo_id', 'trafo', 'trafo_param', 'scaling']
+ID_COL = 'pp_id'  # Arm id of the default / best / worst columns (default_<ID_COL>, ...)
+SEED_KEY = 'ppa_eval'  # Prefix of the bootstrap seed (derive_seed(SEED_KEY, dataset))
+# ARM_COLS, ID_COL and SEED_KEY are the defaults of the functions below; class_imbalance_ablation_eval.py passes its own.
 
 
 def done(*paths):
@@ -77,9 +80,9 @@ def done(*paths):
 # Part B: every arm vs the default
 # ---------------------------------------------------------------------------------------------------------------
 
-def variant_table(manifest):
+def variant_table(manifest, arm_cols=ARM_COLS):
     """One row per method variant x dataset: runner, arm columns, is_default (from the manifest)."""
-    v = pd.DataFrame(manifest)[['method', 'dataset', 'runner', 'is_default'] + ARM_COLS].drop_duplicates()
+    v = pd.DataFrame(manifest)[['method', 'dataset', 'runner', 'is_default'] + arm_cols].drop_duplicates()
     v['is_default'] = v['is_default'] == 'True'
     if v.duplicated(['method', 'dataset']).any():
         raise ValueError('a method variant has several arms')
@@ -89,9 +92,9 @@ def variant_table(manifest):
     return v.sort_values('_order', kind='mergesort').drop(columns='_order')
 
 
-def boot_counts(dataset, groups):
+def boot_counts(dataset, groups, seed_key=SEED_KEY):
     """N_BOOT x G matrix: how often each patient is drawn in each resample (G draws with replacement)."""
-    rng = np.random.default_rng(derive_seed('ppa_eval', dataset))
+    rng = np.random.default_rng(derive_seed(seed_key, dataset))
     g = len(groups)
     idx = rng.integers(0, g, size=(N_BOOT, g))
     counts = np.zeros((N_BOOT, g))
@@ -99,7 +102,7 @@ def boot_counts(dataset, groups):
     return counts
 
 
-def arm_delta_table(dataset, scores, variants, atoms):
+def arm_delta_table(dataset, scores, variants, atoms, arm_cols=ARM_COLS, id_col=ID_COL, seed_key=SEED_KEY):
     """
     Paired deltas arm - default per runner x metric x arm for one dataset (columns: module docstring).
 
@@ -108,6 +111,7 @@ def arm_delta_table(dataset, scores, variants, atoms):
         scores (pd.DataFrame): Score table of the dataset (Part A, scores/<dataset>.csv).
         variants (pd.DataFrame): variant_table rows of the dataset.
         atoms (pd.DataFrame): atoms.csv (Part A).
+        arm_cols, id_col, seed_key: arm columns, arm id column, bootstrap seed key (module constants by default).
     """
     split_csv = pd.read_csv(os.path.join(config.DATA_SPLITS, dataset + '.csv'), dtype={'patient_id': str})
     patient = split_csv.set_index('sample')['patient_id']
@@ -120,7 +124,7 @@ def arm_delta_table(dataset, scores, variants, atoms):
         # Seed mean per variant x test sample (over the seeds that predicted it); rows: test samples, columns: variants
         wide = sample.groupby([scores['method'], scores['sample']]).mean().unstack('method')
         groups = sorted(patient.loc[wide.index].unique())
-        counts = boot_counts(dataset, groups)  # Same resamples for every runner, arm and metric
+        counts = boot_counts(dataset, groups, seed_key)  # Same resamples for every runner, arm and metric
         onehot = np.zeros((len(groups), len(wide)))  # patients x samples
         onehot[[groups.index(p) for p in patient.loc[wide.index]], np.arange(len(wide))] = 1
         for runner, vr in variants.groupby('runner', sort=False):
@@ -142,10 +146,11 @@ def arm_delta_table(dataset, scores, variants, atoms):
                 dj = d[valid[:, j], j]
                 n = len(dj)
                 row = dict(runner=runner, dataset=dataset, metric=metric, average=average,
-                           default_pp_id=vr.loc[vr['is_default'], 'pp_id'].iloc[0], n_test=n, n_test_total=len(wide),
+                           n_test=n, n_test_total=len(wide),
                            n_patients=int(np.unique(patient.loc[wide.index[valid[:, j]]]).size),
                            complete=bool(ok.get(arm['method'], False) and ok.get(default, False)))
-                row.update(dict((c, arm[c]) for c in ARM_COLS))
+                row['default_' + id_col] = vr.loc[vr['is_default'], id_col].iloc[0]
+                row.update(dict((c, arm[c]) for c in arm_cols))
                 if n >= 2:
                     b = boot[:, j]
                     b = b[~np.isnan(b)]
@@ -160,8 +165,8 @@ def arm_delta_table(dataset, scores, variants, atoms):
                                                 benchmark_eval.boot_p(b, margin, 'ge')),
                                p_inferior=benchmark_eval.boot_p(b, -margin, 'ge'))
                 rows.append(row)
-    cols = (['runner', 'dataset', 'metric', 'average'] + ARM_COLS
-            + ['default_pp_id', 'n_test', 'n_test_total', 'n_patients', 'complete', 'mean_score', 'mean_default',
+    cols = (['runner', 'dataset', 'metric', 'average'] + arm_cols
+            + ['default_' + id_col, 'n_test', 'n_test_total', 'n_patients', 'complete', 'mean_score', 'mean_default',
                'mean_d', 'sd_d', 'median_d', 'q1_d', 'q3_d', 'ci_low', 'ci_high'])
     t = pd.DataFrame(rows)
     for c in cols + ['p_superior', 'p_noninferior', 'p_equivalent', 'p_inferior']:
@@ -198,29 +203,32 @@ def default_scores(dataset, scores, variants, atoms):
     return out
 
 
-def summary_table(deltas, defaults):
-    """One row per runner x dataset x metric (columns: module docstring)."""
+def summary_table(deltas, defaults, id_col=ID_COL):
+    """One row per runner x dataset x metric (columns: module docstring; <id_col> = ID_COL by default)."""
     rows = []
     for (runner, dataset, metric), g in deltas.groupby(['runner', 'dataset', 'metric'], sort=False):
         score, complete = defaults[(runner, dataset, metric)]
         row = dict(runner=runner, dataset=dataset, metric=metric, average=g['average'].iloc[0],
-                   default_pp_id=g['default_pp_id'].iloc[0], default_score=score, default_complete=complete,
+                   default_score=score, default_complete=complete,
                    n_arms=len(g), n_complete=int(g['complete'].sum()))
+        row['default_' + id_col] = g['default_' + id_col].iloc[0]
         has = g[g['mean_d'].notna()]
         if len(has) and has['mean_d'].max() > 0:
             best = has.loc[has['mean_d'].idxmax()]
-            row.update(best_pp_id=best['pp_id'], best_d=best['mean_d'], best_ci_low=best['ci_low'],
+            row.update([('best_' + id_col, best[id_col])])
+            row.update(best_d=best['mean_d'], best_ci_low=best['ci_low'],
                        best_ci_high=best['ci_high'])
         else:
-            row.update(best_pp_id=row['default_pp_id'], best_d=0.0, best_ci_low=np.nan, best_ci_high=np.nan)
+            row['best_' + id_col] = row['default_' + id_col]
+            row.update(best_d=0.0, best_ci_low=np.nan, best_ci_high=np.nan)
         if len(has):
             worst = has.loc[has['mean_d'].idxmin()]
-            row.update(worst_pp_id=worst['pp_id'], worst_d=worst['mean_d'])
+            row.update([('worst_' + id_col, worst[id_col]), ('worst_d', worst['mean_d'])])
         for name in ['superior', 'equivalent', 'noninferior', 'inferior']:
             row['n_' + name] = int((g[name] == True).sum())  # noqa: E712 (NaN-safe)
         rows.append(row)
-    cols = ['runner', 'dataset', 'metric', 'average', 'default_pp_id', 'default_score', 'default_complete', 'n_arms',
-            'n_complete', 'best_pp_id', 'best_d', 'best_ci_low', 'best_ci_high', 'worst_pp_id', 'worst_d',
+    cols = ['runner', 'dataset', 'metric', 'average', 'default_' + id_col, 'default_score', 'default_complete', 'n_arms',
+            'n_complete', 'best_' + id_col, 'best_d', 'best_ci_low', 'best_ci_high', 'worst_' + id_col, 'worst_d',
             'n_superior', 'n_equivalent', 'n_noninferior', 'n_inferior']
     t = pd.DataFrame(rows)
     for c in cols:
