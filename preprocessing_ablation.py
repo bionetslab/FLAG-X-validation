@@ -62,9 +62,6 @@ Commands:
     python preprocessing_ablation.py status <array> [--out DIR]
         Per runner x dataset: atoms ok / failed / started (killed: timeout, OOM, node failure) / missing, the cell, max
         training events, fit time, peak RAM of fit / predict; then the SLURM range of the tasks with atoms not ok.
-    python preprocessing_ablation.py pilot <array> [--out DIR]
-        SLURM index list of the pilot tasks: per runner x dataset the task of the first outer split with the default
-        transformation (task times before the full run).
 
 Outputs (<out> = results/preprocessing_ablation; <variant> = <runner>__<pp_id>; <stem> = split_<i>_seed_<r>):
     manifests/<array>.csv: the step-7 columns (method = variant, train_downsampling = null, so benchmark.atom_paths and
@@ -469,24 +466,12 @@ def print_status(array, out):
         print('tasks not ok: --array={}'.format(index_ranges(sorted(not_ok))))
 
 
-def print_pilot(array, out):
-    """Pilot tasks: per runner x dataset the task of the first outer split with the default transformation."""
-    first = OrderedDict()
-    for r in manifest_rows(array, out):
-        key = (r['runner'], r['dataset'])
-        if key not in first and r['is_default'] == 'True' and int(r['split']) == min(outer_splits(r['dataset'])):
-            first[key] = int(r['task'])
-    indices = sorted(first.values())
-    print('{}: {} pilot tasks (first split, default transformation, per runner x dataset)'.format(array, len(indices)))
-    print('SLURM: --array={}'.format(index_ranges(indices)))
-
-
 # ### Main #############################################################################################################
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='command')
-    for cmd in ('manifest', 'run', 'atom', 'missing', 'status', 'pilot'):
+    for cmd in ('manifest', 'run', 'atom', 'missing', 'status'):
         p = sub.add_parser(cmd)
         p.add_argument('array', choices=list(ARRAYS))
         p.add_argument('--out', default=OUT, help='output root (default results/preprocessing_ablation)')
@@ -511,9 +496,6 @@ def main():
         return
     if args.command == 'status':
         print_status(args.array, out)
-        return
-    if args.command == 'pilot':
-        print_pilot(args.array, out)
         return
 
     if args.smoke and out == os.path.abspath(OUT):

@@ -153,8 +153,6 @@ Counts for the grid of 2026-12-03 (16 transformations with channel-wise cut-offs
 
 ```bash
 python preprocessing_ablation.py manifest sklearn_cpu    # prints the number of tasks T (--array=0-<T-1>)
-python preprocessing_ablation.py pilot sklearn_cpu       # pilot tasks (first split, default transformation) -> task times
-sbatch --array=<printed list> slurm_scripts/ppa_sklearn_cpu.sh
 sbatch slurm_scripts/ppa_sklearn_cpu.sh                  # full array (range in the script)
 sbatch slurm_scripts/ppa_mlp_cpu.sh                      # MLP (CPU)
 python preprocessing_ablation.py status sklearn_cpu      # atoms per status, tasks not ok

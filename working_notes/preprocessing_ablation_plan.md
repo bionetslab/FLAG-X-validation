@@ -53,8 +53,7 @@ R4.m1 (uniform cut-off 100), arcsinh as the standard alternative, z-score / min-
 
 ## Open
 - Grid values and `STABLE` (True: minimal cell with the stability rule, the step-8 primary variant) set 2026-12-07.
-- Pilot (`pilot <array>`: first split, default transformation per runner × dataset) to check task times before the
-  full run.
+- No pilot (user, 2026-12-15): the full run is started directly; the `pilot` command was removed.
 
 ## Eval (`preprocessing_ablation_eval.py`, decided 2026-12-04 with the user)
 - **Part A:** the tables of `benchmark_eval.py` via `benchmark_eval.main(..., pairwise=False)` (method = variant
