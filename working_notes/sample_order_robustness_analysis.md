@@ -1,4 +1,4 @@
-# What drives the step-9 pass rate? (2026-12-14)
+# Sample order robustness: analysis of the pass rates (2026-12-14)
 
 Exploratory investigation of the sample order robustness results (`results/sample_order_robustness_eval/`, both
 margins). Script: `scratchpad/plot_sample_order_robustness_drivers.py` (figures in
@@ -85,7 +85,7 @@ sample (same method), averaged over all training samples of a trial's 5 folds, a
 - Caveat: the step-7 score of a training sample comes from a model trained partly on the current test samples (weak
   coupling).
 
-## Story for the paper (recommendation, not decided)
+## Story for the paper (figures and placement decided 2026-12-15; text recommendation)
 
 - Step-8 curves are the main result; the minimal cell summarizes them at δ as the smallest amount of training data at
   which the *average* model over training draws is non-inferior: a borderline value, a lower limit, stated explicitly.
@@ -94,5 +94,52 @@ sample (same method), averaged over all training samples of a trial's 5 folds, a
   the single-model loss (median / 5 % quantile of mean d, `pass_rates.csv`) gives the buffer a single model needs.
 - Pass rate varies mainly with how lucky the 3 step-8 draws were and how noisy single models of a method × dataset are,
   not with the size of the cell; training sets of atypical samples are a contributing factor.
-- Figures: `ci_low_strips_random.pdf` (main step-9 figure), `ci_low_strips.pdf` (supplement, schemes); the driver
-  figures here stay exploratory; one sentence each in the text.
+- Placement: all step-9 (sample order robustness) content goes into the supplement.
+- Figures:
+  - Main step-9 figure: `figures/sample_order_robustness/ci_caterpillar_0.02.pdf` / `ci_caterpillar_0.04.pdf`
+    (per-trial CIs sorted by ci_low, decision colors, step-8 CI, count bars).
+  - Additional figure 1: pass rate over the shift, `scratchpad/figures/sample_order_robustness_drivers/
+    pass_rate_shift.pdf` (`scratchpad/plot_sample_order_robustness_drivers.py`).
+  - Additional figure 2: sampling schemes, `figures/sample_order_robustness/scheme_delta.pdf` (caption draft below).
+  - Not planned for the paper (kept as alternatives): `ci_low_strips*.pdf`, `decision_bars*.pdf`, the other driver
+    figures.
+
+## Sampling scheme comparison: caption draft (2026-12-15)
+
+Figure `figures/sample_order_robustness/scheme_delta.pdf` (`plot_sample_order_robustness.py`):
+
+> **Effect of stratified (round-robin) versus random sample order at the minimal training cell.** Each point is one
+> method (marker) at one margin (color: δ = 0.02 blue, δ = 0.04 red) on one dataset. Flowcyt has no strata and is not
+> shown. Left: difference in the fraction of 100 trials shown to be non-inferior (round robin − random). Right:
+> difference in mean ΔF1 (round robin − random). ΔF1 is the per-trial mean over test samples of the F1 difference to
+> the full-data model, averaged over all complete trials; the full-data baseline cancels. Negative values favour
+> random sampling.
+
+## Why round robin is worse on BLAST110 and better on LT (2026-12-15)
+
+Script `scratchpad/sample_order_scheme_strata.py` → `scratchpad/results/sample_order_robustness_drivers/scheme_strata.csv`:
+per margin × dataset × method × stratum of the *test* sample, mean score over all predicted test samples and trials
+of a scheme (macro F1, BLAST110 F1 of label 1), round robin − random. Descriptive, no CI. Values below: mean over the
+4 methods, range over both margins.
+
+Round robin is balanced, not proportional (`sample_order_robustness.round_robin_order`): equal counts per stratum
+while a stratum has samples left.
+
+- **BLAST110: round robin moves the training mix away from the test mix.** Strata unbalanced (P1: AML_Dx 30, AML_FU
+  57, NBM 20 samples, i.e. 28 / 53 / 19 %; other tubes similar). Round robin gives about one third each, so NBM
+  nearly doubles and AML_FU drops from about half to a third. Per test stratum: NBM **+0.005 to +0.008** in every tube
+  and at both margins, AML_Dx −0.003 to −0.015, AML_FU −0.004 to −0.011. The AML strata are about 80 % of the test
+  samples, so the net effect is negative. At a fixed small training size, emphasizing one stratum costs the others;
+  random sampling matches the test mix on average.
+- **LT: strata already balanced, round robin guarantees coverage.** 11 subtypes with about 10 samples each, except
+  BL (2) and DLBCL (7). Composition hardly changes, but every subtype is in the training set once the cell has at
+  least about 11 samples (12–32 at the minimal cells), while random draws often miss rare subtypes. Largest gains
+  exactly there: BL +0.003 to +0.010 (Lt1, Lt2, Lt1b), DLBCL +0.004 to +0.010 (all four LT datasets); Lt2 also gains
+  slightly across most subtypes. Lymphoma subtypes differ in phenotype, so covering all of them helps new patients of
+  a rare subtype.
+- **Imstat:** 5 lysis protocols × 25 samples, lysis hardly affects the scores; all differences ≤ 0.001.
+- Summary: round robin helps when strata are balanced but differ in phenotype (coverage, LT) and hurts when strata are
+  unbalanced (forced balance shifts the training mix away from the test mix, BLAST110).
+- Open / caveats: BL has 2 samples (noisy); unexplained why Lt1b / Lt2b gain less than Lt1 / Lt2 (mixed signs per
+  subtype, probably noise around 0). Consistent with the training composition finding above (atypical samples in
+  small training sets hurt).

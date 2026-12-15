@@ -1,7 +1,7 @@
 """Env: fx_plot. Usage: python scratchpad/plot_sample_order_robustness_drivers.py
 
 What drives the step-9 pass rate (sample order robustness at the step-8 minimal cell)? Exploratory figures and tables of
-the investigation summarized in scratchpad/sample_order_robustness_drivers.md. Random scheme only (SCHEME).
+the investigation summarized in working_notes/sample_order_robustness_analysis.md. Random scheme only (SCHEME).
 
 Reads results/sample_order_robustness_eval/ (trial_scores, pass_rates, delta_<d>/atoms; .csv or .csv.gz), the step-9
 atoms results/sample_order_robustness/delta_<d>/atoms/ (training samples per trial), the step-8 atoms
