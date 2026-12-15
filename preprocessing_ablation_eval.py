@@ -16,7 +16,7 @@ population_agreement.csv, fold_seed_scores.csv, fold_seed_variability.csv, resou
 benchmark_eval.py. method = the variant <runner>__<pp_id> (e.g. rf__asinh-cf150__zscore); atoms.csv also has the
 manifest columns runner, n_samples, n_events, cell_source, stable, pp_id, trafo_id, trafo, trafo_param, scaling,
 is_default.
-pairwise_deltas.csv is not written (all pairs of ~190 variants per dataset; Part B compares each arm with the default).
+pairwise_deltas.csv is not written (all pairs of ~160 variants per dataset; Part B compares each arm with the default).
 
 Part B: arm_deltas.csv, one row per runner x dataset x metric x arm (all arms except the default; runners in the order
 of config.PLOT_METHODS, arms in manifest order):
@@ -35,7 +35,7 @@ of config.PLOT_METHODS, arms in manifest order):
     p_noninferior (H0: mean d <= -margin), equivalent (TOST: -margin < ci_low and ci_high < margin), p_equivalent
     (the larger of the two one-sided p-values), inferior (ci_high < -margin: worse than the default by more than the
     margin), p_inferior (H0: mean d >= -margin). One-sided bootstrap p-values as benchmark_eval.boot_p; each decision
-    corresponds to p < 0.025. No multiplicity correction (44-47 arms per runner x dataset x metric; apply Holm to the
+    corresponds to p < 0.025. No multiplicity correction (38-41 arms per runner x dataset x metric; apply Holm to the
     p-values if significance is claimed). Decisions are empty where the CI is NaN (fewer than 2 paired samples).
 
 Part C: arm_summary.csv, one row per runner x dataset x metric (descriptive):

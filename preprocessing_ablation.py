@@ -13,8 +13,9 @@ Preprocessing arms = transformation x scaling (validation.core.preprocessing.Pre
 training data only):
     transformations: 'log10-ch' (log10 with the channel-wise cut-offs of config.LOG10_CUTOFFS; only datasets that have
     them: Imstat, LT1 / LT2 and the binary versions), 'log10-c<c>' (log10 with the uniform cut-off c,
-    LOG10_UNIFORM_CUTOFFS), 'asinh-cf<c>' (arcsinh with cofactor c, ARCSINH_COFACTORS); no untransformed arm
-    (never used for flow data, and the reviewer asked about the cut-offs, not about preprocessing in general);
+    LOG10_UNIFORM_CUTOFFS), 'asinh-cf<c>' (arcsinh with cofactor c, ARCSINH_COFACTORS), and 'none' (untransformed,
+    UNTRANSFORMED; reference for completeness, never used for flow data in practice; re-added 2026-12-15: feasible on
+    the delta = 0.04 minimal cells, +200 tasks / +1,800 atoms, ~+8 % compute);
     scalings: SCALINGS ('none', 'zscore', 'minmax' with range (0, 1)).
     All arms are run, also the main-benchmark input (manifest column is_default: 'log10-ch__none', or 'log10-c100__none'
     for Flowcyt / BLAST110). Arm id pp_id = '<trafo id>__<scaling>', e.g. 'asinh-cf150__zscore'.
@@ -116,6 +117,9 @@ MINIMAL_DELTA = config.DELTA_LENIENT  # Margin of the minimal cell (0.04; user, 
 LOG10_UNIFORM_CUTOFFS = [50, 100, 150, 300, 700, 1500]
 ARCSINH_COFACTORS = [50, 100, 150, 300, 700, 1500]
 SCALINGS = ['none', 'zscore', 'minmax']  # minmax: range (0, 1)
+# Untransformed arm 'none' (x all scalings), last in each dataset's transformations (removed 2026-12-07, re-added
+# 2026-12-15 by the user for completeness: feasible on the delta = 0.04 minimal cells, ~+8 % compute)
+UNTRANSFORMED = True
 
 N_SEEDS = 3  # Model seeds 0..2, as step 7 (all methods here are stochastic)
 SAVE_LABELS = False  # Per-cell predicted labels per test sample (counts suffice for the eval tables)
@@ -146,6 +150,8 @@ def transformations(dataset):
         out.append(('log10-c{}'.format(c), 'log10_cutoff', {'cutoff': c}, c))
     for c in ARCSINH_COFACTORS:
         out.append(('asinh-cf{}'.format(c), 'arcsinh', {'cofactor': c}, c))
+    if UNTRANSFORMED:
+        out.append(('none', 'none', {}, 'none'))
     return out
 
 

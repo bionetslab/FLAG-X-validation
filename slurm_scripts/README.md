@@ -145,11 +145,11 @@ One array task = one **condition** = (runner, dataset, outer split, transformati
 
 | Array | Script | Env | Cluster | Methods | Tasks | Atoms |
 |---|---|---|---|---|---|---|
-| `sklearn_cpu` | `ppa_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 1250 | 11250 |
-| `flagx_cpu` | `ppa_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 625 | 5625 |
-| `mlp_cpu` | `ppa_mlp_cpu.sh` | `fx_flagx_cpu` | Woody | mlp | 625 | 5625 |
+| `sklearn_cpu` | `ppa_sklearn_cpu.sh` | `fx_sklearn` | Woody | rf, hgb | 1350 | 12150 |
+| `flagx_cpu` | `ppa_flagx_cpu.sh` | `fx_flagx_cpu` | Woody | som | 675 | 6075 |
+| `mlp_cpu` | `ppa_mlp_cpu.sh` | `fx_flagx_cpu` | Woody | mlp | 675 | 6075 |
 
-Counts for the grid of 2026-12-03 (16 transformations with channel-wise cut-offs, 15 without × 3 scalings; 10 datasets × 5 outer splits per runner). The manifest needs the step-8 `minimal_configs.json`; if the grid changes, update `--array`.
+Counts for the grid of 2026-12-15 (14 transformations with channel-wise cut-offs, 13 without, incl. the untransformed arm; × 3 scalings; 10 datasets × 5 outer splits per runner). Estimated compute (atom times of the step-9 sample order robustness run at δ = 0.04 on Woody CPU): ~1,800 task-hours, longest task ~6 h. The manifest needs the step-8 `minimal_configs.json`; if the grid changes, update `--array`.
 
 ```bash
 python preprocessing_ablation.py manifest sklearn_cpu    # prints the number of tasks T (--array=0-<T-1>)
