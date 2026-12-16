@@ -31,7 +31,9 @@ of config.PLOT_METHODS, arms in manifest order):
     resamples of the patients with replacement, mean_d of a resample = sum of d over the drawn patients' samples /
     their number; one resample matrix per dataset, shared by all runners, arms and metrics, seed
     derive_seed('ppa_eval', dataset)),
-    margin (config.DELTA), superior (ci_low > 0), p_superior (H0: mean d <= 0), noninferior (ci_low > -margin),
+    margin (config.DELTA), superior (strict superiority: ci_low > 0), p_superior (H0: mean d <= 0), superior_delta
+    (relevant superiority: ci_low > margin, better than the default by more than the margin), p_superior_delta
+    (H0: mean d <= margin), noninferior (ci_low > -margin),
     p_noninferior (H0: mean d <= -margin), equivalent (TOST: -margin < ci_low and ci_high < margin), p_equivalent
     (the larger of the two one-sided p-values), inferior (ci_high < -margin: worse than the default by more than the
     margin), p_inferior (H0: mean d >= -margin). One-sided bootstrap p-values as benchmark_eval.boot_p; each decision
@@ -43,7 +45,7 @@ Part C: arm_summary.csv, one row per runner x dataset x metric (descriptive):
     samples it predicted), default_complete, n_arms (arms compared), n_complete (of them complete),
     best_pp_id / best_d / best_ci_low / best_ci_high (arm with the largest mean_d; the default itself if no arm has
     mean_d > 0, then best_d = 0 and no CI; selected on the same data, so best_d is optimistic), worst_pp_id / worst_d,
-    n_superior, n_equivalent, n_noninferior, n_inferior (counts of the decisions of Part B).
+    n_superior, n_superior_delta, n_equivalent, n_noninferior, n_inferior (counts of the decisions of Part B).
 
 Each part is skipped if its outputs exist (OVERWRITE; Part A: benchmark_eval.OVERWRITE).
 """
@@ -160,6 +162,7 @@ def arm_delta_table(dataset, scores, variants, atoms, arm_cols=ARM_COLS, id_col=
                                mean_d=float(dj.mean()), sd_d=float(dj.std(ddof=1)), median_d=float(med),
                                q1_d=float(q1), q3_d=float(q3), ci_low=float(lo), ci_high=float(hi),
                                p_superior=benchmark_eval.boot_p(b, 0, 'le'),
+                               p_superior_delta=benchmark_eval.boot_p(b, margin, 'le'),
                                p_noninferior=benchmark_eval.boot_p(b, -margin, 'le'),
                                p_equivalent=max(benchmark_eval.boot_p(b, -margin, 'le'),
                                                 benchmark_eval.boot_p(b, margin, 'ge')),
@@ -169,13 +172,15 @@ def arm_delta_table(dataset, scores, variants, atoms, arm_cols=ARM_COLS, id_col=
             + ['default_' + id_col, 'n_test', 'n_test_total', 'n_patients', 'complete', 'mean_score', 'mean_default',
                'mean_d', 'sd_d', 'median_d', 'q1_d', 'q3_d', 'ci_low', 'ci_high'])
     t = pd.DataFrame(rows)
-    for c in cols + ['p_superior', 'p_noninferior', 'p_equivalent', 'p_inferior']:
+    p_cols = ['p_superior', 'p_superior_delta', 'p_noninferior', 'p_equivalent', 'p_inferior']
+    for c in cols + p_cols:
         if c not in t:
             t[c] = np.nan
-    t = t[cols].join(t[['p_superior', 'p_noninferior', 'p_equivalent', 'p_inferior']])
+    t = t[cols].join(t[p_cols])
     valid = t['ci_low'].notna()
     t['margin'] = margin
-    decisions = [('superior', t['ci_low'] > 0), ('noninferior', t['ci_low'] > -margin),
+    decisions = [('superior', t['ci_low'] > 0), ('superior_delta', t['ci_low'] > margin),
+                 ('noninferior', t['ci_low'] > -margin),
                  ('equivalent', (t['ci_low'] > -margin) & (t['ci_high'] < margin)),
                  ('inferior', t['ci_high'] < -margin)]
     out = t[cols + ['margin']].copy()
@@ -224,12 +229,12 @@ def summary_table(deltas, defaults, id_col=ID_COL):
         if len(has):
             worst = has.loc[has['mean_d'].idxmin()]
             row.update([('worst_' + id_col, worst[id_col]), ('worst_d', worst['mean_d'])])
-        for name in ['superior', 'equivalent', 'noninferior', 'inferior']:
+        for name in ['superior', 'superior_delta', 'equivalent', 'noninferior', 'inferior']:
             row['n_' + name] = int((g[name] == True).sum())  # noqa: E712 (NaN-safe)
         rows.append(row)
     cols = ['runner', 'dataset', 'metric', 'average', 'default_' + id_col, 'default_score', 'default_complete', 'n_arms',
             'n_complete', 'best_' + id_col, 'best_d', 'best_ci_low', 'best_ci_high', 'worst_' + id_col, 'worst_d',
-            'n_superior', 'n_equivalent', 'n_noninferior', 'n_inferior']
+            'n_superior', 'n_superior_delta', 'n_equivalent', 'n_noninferior', 'n_inferior']
     t = pd.DataFrame(rows)
     for c in cols:
         if c not in t:

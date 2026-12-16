@@ -26,8 +26,8 @@ and default_arm_id ('none') instead of pp_id, trafo_id, trafo, trafo_param, scal
     d = arm - default; sample score = mean over the seeds that predicted the sample), sd_d, median_d, q1_d, q3_d,
     ci_low / ci_high (95 % percentile CI of mean_d, cluster bootstrap over patients (donors for Imstat), N_BOOT
     resamples, one resample matrix per dataset shared by all runners, arms and metrics, seed
-    derive_seed('cia_eval', dataset)), margin (config.DELTA), superior / noninferior / equivalent / inferior with
-    one-sided bootstrap p-values. No multiplicity correction (4-6 arms per runner x dataset x metric).
+    derive_seed('cia_eval', dataset)), margin (config.DELTA), superior (ci_low > 0) / superior_delta (ci_low > margin) /
+    noninferior / equivalent / inferior with one-sided bootstrap p-values. No multiplicity correction (4-6 arms per runner x dataset x metric).
 
 Part C: arm_summary.csv, one row per runner x dataset x metric (descriptive): the columns of
 preprocessing_ablation_eval.py Part C with default_arm_id / best_arm_id / worst_arm_id instead of the *_pp_id columns
