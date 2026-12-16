@@ -120,9 +120,11 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
   - [x] Run (2026-11-30, 120 / 120 atoms ok), eval and figure `plot_nk_refinement.py` on the full results (2026-12-01, `DONE.md`); comparisons, findings and caveats in `working_notes/nk_refinement.md`.
   - [ ] Final figure formatting (y-range / cap, switches), Holm check of the CIs if significance is claimed, confirm with the gating operator whether the re-gating was model-guided and whether donor 23's original gate differed; text for the reply (R1.3, R3.3, R4.8).
 - preprocessing ablation (D3): `preprocessing_ablation.py` (implemented 2026-12-03, `DONE.md`; plan `working_notes/preprocessing_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell, grid transformation (log10 channel-wise where available; log10 uniform cut-offs and arcsinh cofactors 50, 100, 150, 300, 700, 1500 (same grid for both); untransformed, re-added 2026-12-15) × scaling (none, zscore, minmax), all arms incl. the default; mirrors step 7 (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, test samples in full, counts only); fresh training draw (seed key `preproc_ablation`), identical for all arms; SLURM arrays as step 8, but the MLP on Woody CPU (`mlp_cpu`, 2026-12-11) (`slurm_scripts/ppa_<array>.sh`), one task = runner × dataset × split × transformation (9 atoms); 24,300 atoms in 2,700 tasks (~1,800 task-hours on the δ = 0.04 cells).
-  - Grid values and `STABLE` (True, stability rule) set 2026-12-07; next: manifests, full run (no pilot, user 2026-12-15).
+  - Grid values and `STABLE` (True, stability rule) set 2026-12-07.
   - [x] Eval `preprocessing_ablation_eval.py` (2026-12-04, `DONE.md`): the `benchmark_eval.py` tables (without pairwise deltas) + every arm vs the default (paired Δ per test sample, patient cluster bootstrap, decisions at `config.DELTA`, no multiplicity correction) + summary per runner × dataset × metric. Tested on dummy results.
-  - [ ] Run (full run, no pilot); figure script.
+  - [x] Run (24,300 / 24,300 atoms ok), eval incl. relevant superiority (ci_low > δ) (2026-12-16, `DONE.md`); results tracked gzip-compressed.
+  - [x] Supplementary figures `plot_preprocessing_ablation.py` (2026-12-16, `DONE.md`): `heatmap.pdf`, `som_heatmap.pdf`, `box.pdf`.
+  - [ ] Choose the figures for the supplement; text for the reply (D3).
   - [x] Minimal cell at `config.DELTA_LENIENT` (0.04) instead of 0.02 (`MINIMAL_DELTA`, 2026-12-09, `DONE.md`); no manifests had been written yet.
 - δ confirmation / motivation: `self_inferiority.py` + `plot_self_inferiority.py` (2026-12-08, `DONE.md`). The prespecified δ = 0.02 checked against the retraining noise of step 7 (each seed pair of a method vs itself, paired patient-bootstrap CI): 118 / 120 seed pairs of RF / HGB / MLP / SOM non-inferior in both orders (exceptions: MLP Flowcyt, min ci_low −0.023); supplementary figure `figures/self_inferiority/ci_pairs.pdf`.
   - [x] Script, summary tables and figure (2026-12-08, `DONE.md`).
@@ -131,7 +133,9 @@ Reuse the same splits, curated data and runners; only the task list changes. Can
 - class imbalance ablation (reviewer comments R1.4, R4.m4): `class_imbalance_ablation.py` (implemented 2026-12-11, `DONE.md`; plan `working_notes/class_imbalance_ablation_plan.md`). RF, HGB, MLP, SOM on the pooled step-8 minimal cell at `config.DELTA_LENIENT` (0.04); arms `none` (default), `prior` (threshold adjustment on the `none` model), `balanced` (resampling to the target class shares), `weighted` (class weights; not for the SOM), each at α = 0 (full balancing) and 0.5 (partial); LogReg / LDA-sklearn dropped (no minimal cell). Mirrors the preprocessing ablation (atom = method × arm × dataset × outer split × seed, 3 seeds with the step-7 model seeds, fresh training draw with seed key `class_imbalance_ablation`, identical for all arms); one task = runner × dataset × split (21 atoms, SOM 15); 3,900 atoms in 200 tasks (`slurm_scripts/cia_<array>.sh`, all Woody CPU).
   - [x] Script, SLURM scripts, smoke test (2026-12-11); α = 0.5 added, no pilot (user, 2026-12-15).
   - [x] Eval `class_imbalance_ablation_eval.py` (2026-12-15, `DONE.md`): the tables of the preprocessing ablation eval (benchmark tables, every arm vs `none` per test sample, summary); no per-class deltas. Tested on smoke atoms.
-  - [ ] Run; figure script.
+  - [x] Run (3,900 / 3,900 atoms ok), eval incl. relevant superiority (2026-12-16, `DONE.md`); results tracked gzip-compressed.
+  - [x] Candidate figures `plot_class_imbalance_ablation.py` (2026-12-16, `DONE.md`): `heatmap.pdf`, `ci.pdf`, `box.pdf`, `box_heatmap_f1.pdf`.
+  - [ ] Choose the figure format; text for the reply (R1.4, R4.m4).
 
 ---
 
